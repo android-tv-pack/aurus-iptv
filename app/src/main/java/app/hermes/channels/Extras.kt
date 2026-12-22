@@ -50,6 +50,12 @@ object Extras {
         return !open && hasPin(p) && c.group in locked(p)
     }
 
+    /** [c] is in a locked group, whether or not the lock is lifted now: the TV's home screen is never given it */
+    fun isLocked(c: M3u.Channel): Boolean { val p = host?.prefs ?: return false; return hasPin(p) && c.group in locked(p) }
+    /** a PIN is set: what it guards does not stay on the screen when the app is left */
+    fun guards(): Boolean = host?.let { hasPin(it.prefs) } == true
+    fun guardsSettings(): Boolean = guards() && host?.prefs?.extraGet("lockSettings") == "1"
+
     private fun pinSheet(title: String, text: String, then: (String) -> Unit) {
         val h = host ?: return
         val sh = Sheet(h.ui, title, text)

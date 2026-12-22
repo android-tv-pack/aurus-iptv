@@ -26,6 +26,30 @@ class LoginsTest {
         assertFalse(Xtream.isLogin("http://tv.example/list.m3u"))
     }
 
+    @Test fun aServerInAFolder() {
+        assertTrue(Xtream.link("http://tv.example/iptv/", "a", "b").startsWith("http://tv.example/iptv/player_api.php?"))
+        assertTrue(Xtream.link("http://tv.example/iptv/get.php?username=x", "a", "b").startsWith("http://tv.example/iptv/player_api.php?"))
+        assertTrue(Xtream.link("http://tv.example:80/c/", "a", "b").startsWith("http://tv.example:80/player_api.php?"))
+        fun firstAsked(address: String): String {
+            var first = ""
+            try { Portal(Portal.link(address, "00:1A:79:AB:CD:EF")) { url, _ -> if (first.isEmpty()) first = url.substringBefore('?'); throw java.io.IOException("404") }.login() } catch (e: Exception) {}
+            return first
+        }
+        assertEquals("http://p.example/custom/portal/portal.php", firstAsked("http://p.example/custom/portal/c/"))
+        assertEquals("http://p.example/portal.php", firstAsked("p.example/c"))
+        assertEquals("http://p.example/portal.php", firstAsked("p.example/c/index.html"))
+        assertEquals("http://p.example/stalker_portal/server/load.php", firstAsked("http://p.example/stalker_portal/c/"))
+        val m = Xtream.link("http://tv.example/iptv", "me", "pw")
+        val one = M3u.parse(Xtream.toM3u(m, "{}", "[]", """[{"name":"A","stream_id":5,"tv_archive":1,"tv_archive_duration":2}]""")).channels[0]
+        assertEquals("http://tv.example/iptv/live/me/pw/5.m3u8", one.url)
+        assertTrue(Catchup.address(one.url, one.rec!!, 1_700_000_000, 1_700_003_600, 3600).startsWith("http://tv.example/iptv/timeshift/me/pw/60/"))
+    }
+
+    @Test fun theLogHoldsNoAddresses() {
+        val s = Quiet.clean("failed at http://tv.example/live/me/pw/5.m3u8?k=1 now", java.io.IOException("line: seg/1.ts?token=secret"))
+        assertFalse("example" in s); assertFalse("secret" in s); assertTrue("java.io.IOException" in s)
+    }
+
     @Test fun xtreamAccepted() {
         assertTrue(Xtream.accepted("""{"user_info":{"auth":1,"status":"Active"}}"""))
         assertFalse(Xtream.accepted("""{"user_info":{"auth":0}}"""))

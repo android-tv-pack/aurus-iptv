@@ -71,7 +71,8 @@ object Catchup {
         return s
     }
 
-    private val xc = Regex("""^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\d+)(\.\w+)?$""")
+    // (the server may live in a folder of its own)
+    private val xc = Regex("""^(https?://[^/]+(?:/[^/]+)*?)(?:/live)?/([^/]+)/([^/]+)/(\d+)(\.\w+)?$""")
 
     /**
      * The address that plays channel [live] from [start] on (times in seconds; [length] = how much is asked for,

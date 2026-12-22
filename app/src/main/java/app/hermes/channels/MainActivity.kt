@@ -141,6 +141,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Quiet.start()
         ui = Ui(this)
         prefs = Prefs(this)
         compact = Extras.compact(prefs)
@@ -276,6 +277,9 @@ class MainActivity : Activity() {
         shade.visibility = View.GONE
         closeOptions()
         if (browsing) closeBrowse(false)
+        // (what the PIN guards does not wait on the screen for whoever opens the app next)
+        if (Extras.guards()) { Sheet.closeAll(); hideGuide() }
+        if (Extras.guardsSettings() && page.isOpen) page.close()
         player?.release()
         player = null
     }
@@ -296,6 +300,7 @@ class MainActivity : Activity() {
         if (testStream == null && prefs.channelCount(prefs.source) != l.channels.size) { prefs.setChannelCount(l.channels.size); reopenSettings() }
         say("")
         scope = listed(scopeName).ifEmpty { scopeName = Library.ALL; listed(Library.ALL) }
+        if (Extras.guards()) publishHome()
         if (player != null) startPlaying()
         page.refresh()
     }
@@ -310,7 +315,7 @@ class MainActivity : Activity() {
             else -> l.indexOf(w)
         }
         if (w != null && current == i && player?.playbackState == Player.STATE_READY) return
-        play(if (i in l.channels.indices && !Extras.hides(l.channels[i])) i else scope.firstOrNull() ?: 0)
+        play(if (i in l.channels.indices && !Extras.hides(l.channels[i])) i else scope.firstOrNull() ?: l.channels.indices.firstOrNull { !Extras.hides(l.channels[it]) } ?: 0)
     }
 
     private fun onGuide() {
@@ -1037,7 +1042,7 @@ class MainActivity : Activity() {
             if (want != cur.modeId && lp.preferredDisplayModeId != want) Log.i(tag, "screen: ${"%.2f".format(Locale.US, cur.refreshRate)} to ${"%.2f".format(Locale.US, d.supportedModes.first { it.modeId == want }.refreshRate)} a second")
         }
         if (lp.preferredDisplayModeId != want) {
-            if (want != 0 && want != cur.modeId) holdForScreen()
+            if (want != 0 && want != cur.modeId) { screenAsked = SystemClock.elapsedRealtime(); holdForScreen() }
             lp.preferredDisplayModeId = want; window.attributes = lp
         }
     }
@@ -1070,6 +1075,10 @@ class MainActivity : Activity() {
     private val screenFirst = Runnable { if (screenHeld) { screenTimed = false; matchScreen(); if (!screenTimed) screenFree.run() } }
     /** the screen is being changed, and the wait for it is timed */
     private var screenTimed = false
+    /** when the screen was last asked to change its rate; the TV itself is dark for longer than the box says */
+    private var screenAsked = 0L
+    /** how much longer the TV is likely dark, in ms (0 = it shows a picture) */
+    private fun tvDark(): Long = if (screenAsked == 0L) 0L else (screenAsked + TV_DARK_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
     override fun onDestroy() {
         (getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).unregisterDisplayListener(screenWatch)
         super.onDestroy()
@@ -1079,7 +1088,7 @@ class MainActivity : Activity() {
         override fun onDisplayRemoved(id: Int) {}
         override fun onDisplayChanged(id: Int) {
             @Suppress("DEPRECATION") val now = windowManager.defaultDisplay.mode.modeId
-            if (screenHeld && now == window.attributes.preferredDisplayModeId) { main.removeCallbacks(screenFree); main.postDelayed(screenFree, 500) }
+            if (screenHeld && now == window.attributes.preferredDisplayModeId) { main.removeCallbacks(screenFree); main.postDelayed(screenFree, maxOf(500L, tvDark())) }
         }
     }
 
@@ -1110,7 +1119,7 @@ class MainActivity : Activity() {
         val l = lib ?: return
         val rows = (recents.take(10) + favs.filter { it !in recents.take(10) }).mapNotNull { k ->
             val i = l.indexOf(k)
-            if (i < 0 || Extras.hides(l.channels[i])) null else k + "\t" + l.channels[i].name.replace('\t', ' ') + "\t" + Repo.logo(i)
+            if (i < 0 || Extras.isLocked(l.channels[i])) null else k + "\t" + l.channels[i].name.replace('\t', ' ') + "\t" + Repo.logo(i)
         }
         prefs.homeRows = rows
         Home.publish(this, rows)
@@ -1122,6 +1131,9 @@ class MainActivity : Activity() {
         val l = lib ?: return
         val c = l.channels.getOrNull(i) ?: return
         if (held) return
+        // (whatever way a channel is asked for: one that is locked does not play without the PIN)
+        if (testStream == null && Extras.hides(c)) { lockedNote(); return }
+        lockedOut = false
         if (!again) retries = 0
         current = i
         if (!preview) commit(i)
@@ -1164,6 +1176,8 @@ class MainActivity : Activity() {
             val want = modeFor(it)
             if (want != 0 && want != now && !held) { screenHeld = true; main.postDelayed(screenFirst, 350) } else rateKnown()
         } }
+        // (changed once more while the TV is still dark from the change before: this channel waits for it as well)
+        if (!screenHeld && !preview && !browsing && !held && tvDark() > 0L) { screenHeld = true; main.postDelayed(screenFree, tvDark()) }
         rateAwaited = !again && !preview && !browsing && prefs.matchRate && playKey.isNotEmpty() && channelFps == 0f && screenRates() > 1
         mending = "mend" in trial || i in tryMend || playKey in prefs.mended
         // a channel known to send several sounds: the wanted one is read from the start (the first needs no picking)
@@ -1218,6 +1232,21 @@ class MainActivity : Activity() {
                 }
             }, "channels-portal").start()
         } else go(if (from > 0L && rule != null) Catchup.address(c.url, rule, from / 1000, nowSec, (nowSec - from / 1000).coerceIn(60, 4 * 3600)) else c.url)
+    }
+
+    /** the screen says so, and nothing plays until the PIN is given or another channel is chosen */
+    private var lockedOut = false
+    /** nothing plays: the channel, or every channel there is, is locked */
+    private fun lockedNote() {
+        Log.i(tag, "a locked channel was asked for")
+        if (current >= 0 && lib?.channels?.getOrNull(current)?.let { Extras.hides(it) } == false && player?.isPlaying == true) {
+            say("This channel is locked."); main.postDelayed({ if (note.text == "This channel is locked.") say("") }, 3500)
+            return
+        }
+        player?.stop()
+        shade.animate().cancel(); shade.alpha = 1f; shade.visibility = View.VISIBLE
+        lockedOut = true
+        say("This channel is locked.\nChoose its group in the channel list and give the PIN.")
     }
 
     /** the channels of the list [id], without those that are not to be shown */
@@ -1376,7 +1405,8 @@ class MainActivity : Activity() {
         override fun watch(key: String) {
             val l = lib ?: return
             val i = l.indexOf(key)
-            if (i < 0 || Extras.hides(l.channels[i])) return
+            if (i < 0) return
+            if (Extras.hides(l.channels[i])) { lockedNote(); return }
             if (page.isOpen) page.close()
             if (browsing) closeBrowse(false)
             hideGuide(); closeOptions()
@@ -1390,6 +1420,10 @@ class MainActivity : Activity() {
         override fun hold(on: Boolean) {
             held = on
             if (on) {
+                // (an address still on its way from a portal, or a try still waiting, belongs to what played before)
+                playGen++
+                main.removeCallbacks(probe); main.removeCallbacks(tunnelCheck); main.removeCallbacks(settle); main.removeCallbacks(tryLater); laterPending = false
+                main.removeCallbacks(screenFirst); main.removeCallbacks(screenFree); main.removeCallbacks(coverOff); screenHeld = false; coverDue = false
                 if (page.isOpen) page.close()
                 if (browsing) closeBrowse(false)
                 hideGuide(); closeOptions()
@@ -1416,6 +1450,9 @@ class MainActivity : Activity() {
             publishHome()
             // (the channel that plays is one that is no longer shown: the first that is)
             if (current in l.channels.indices && Extras.hides(l.channels[current])) scope.firstOrNull()?.let { play(it) }
+            // (the PIN was given: the channel that was on, or the first there is, plays)
+            else if (lockedOut) (if (current in l.channels.indices) current else scope.firstOrNull())?.let { play(it) }
+            if (browsing) { before = current; tagMini(); if (current >= 0) fillDetails(current) }
         }
     }
 
@@ -1844,7 +1881,7 @@ class MainActivity : Activity() {
         val l = lib ?: return false
         if (testStream != null) return false
         val i = if (lastChannel >= 0) lastChannel else l.indexOf(prefs.prev)
-        if (i !in l.channels.indices || i == current) return false
+        if (i !in l.channels.indices || i == current || Extras.hides(l.channels[i])) return false
         play(i)
         return true
     }
@@ -2461,6 +2498,8 @@ class MainActivity : Activity() {
         chanList.setSelectionFromTop(at, if (focusCurrent) u(200) else 0)
     }
 
+    private fun tagMini() { miniTag.text = lib?.channels?.getOrNull(current)?.takeIf { !Extras.hides(it) }?.let { "WATCHING   " + (current + 1) + "  " + it.name } ?: "NOTHING PLAYS" }
+
     private fun openBrowse() {
         if (testStream != null || browsing) return
         hideGuide()
@@ -2474,7 +2513,7 @@ class MainActivity : Activity() {
         backdrop.visibility = View.VISIBLE
         browsePage.visibility = View.VISIBLE
         miniTag.visibility = if (prefs.previewFocus) View.GONE else View.VISIBLE
-        miniTag.text = "WATCHING   " + (current + 1) + "  " + l.channels[current.coerceIn(0, l.channels.size - 1)].name
+        tagMini()
         clockTick.run()
         val name = if (groupRows.any { it.first == scopeName } && current in listed(scopeName)) scopeName else Library.ALL
         choose(name, true)
@@ -2592,6 +2631,8 @@ class MainActivity : Activity() {
     private var guideRec = false
     /** the channel whose programmes are listed */
     private var guideOf = -1
+    /** counts the times programmes were asked for: only the last answer is shown */
+    private var guideAsk = 0
 
     private val guideAdapter = object : BaseAdapter() {
         override fun getCount() = progs.size
@@ -2634,17 +2675,18 @@ class MainActivity : Activity() {
         // OK on a programme that is over, or is on: it plays from its beginning, where the channel is recorded
         guideList.setOnItemClickListener { _, _, p, _ ->
             val g = progs.getOrNull(p) ?: return@setOnItemClickListener
-            val rule = lib?.channels?.getOrNull(current)?.rec
+            val of = guideOf
+            val rule = lib?.channels?.getOrNull(of)?.rec
             val now = System.currentTimeMillis()
             if (g.start > now) {
                 val c = lib?.channels?.getOrNull(guideOf)
                 if (c != null && Extras.programme(Library.keyOf(c), c.name, g)) guideAdapter.notifyDataSetChanged()
                 return@setOnItemClickListener
             }
-            if (rule == null || !canShift() || g.start < now - rule.days * 86_400_000L + 120_000) return@setOnItemClickListener
+            if (rule == null || !guideRec || g.start < now - rule.days * 86_400_000L + 120_000) return@setOnItemClickListener
             if (browsing) closeBrowse(false)
             hideGuide()
-            play(current, at = g.start)
+            play(of, at = g.start)
         }
         guideList.setOnKeyListener { _, k, ev ->
             when (k) {
@@ -2669,7 +2711,8 @@ class MainActivity : Activity() {
         val l = lib ?: return
         main.removeCallbacks(hideInfo); infoBar.alpha = 0f
         val days = l.channels[i].rec?.days ?: 0
-        guideRec = i == current && canShift() && days > 0
+        guideRec = days > 0 && prefs.archive && testStream == null
+        val asked = ++guideAsk
         guideOf = i
         val name = l.channels[i].name.uppercase(Locale.getDefault()) + (if (guideRec) "\nOK PLAYS A PROGRAMME FROM ITS BEGINNING  \u00B7  $days DAYS BACK" else "") +
             Extras.guideHint().let { if (it.isEmpty()) "" else "\n" + it }
@@ -2680,7 +2723,7 @@ class MainActivity : Activity() {
         Thread({
             val list = Repo.programmes(this, i, past = guideRec)
             main.post {
-                if (guideBox.visibility != View.VISIBLE) return@post
+                if (guideBox.visibility != View.VISIBLE || asked != guideAsk) return@post
                 val t = System.currentTimeMillis()
                 progs = list.filter { it.stop > t - (if (guideRec) days * 86_400_000L - 120_000 else 2 * 3600_000L) }
                 guideAdapter.notifyDataSetChanged()
@@ -2860,6 +2903,14 @@ class MainActivity : Activity() {
 
     /** OK on "Aurus IPTV update": looks for a newer version, or offers the one that was found */
     private fun askUpdate() {
+        if (Update.progress >= 100) {
+            Sheet(ui, "The update waits for you", "It is downloaded. Android asks you to confirm it before it is installed.")
+                .button("Install", primary = true) { if (!Update.confirm(this)) say("Android did not show its question.\nStart the update again."); page.refresh() }
+                .button("Start again") { Update.drop(this); page.refresh() }
+                .button("Later")
+                .show { if (page.isOpen) page.focus() }
+            return
+        }
         val r = Update.available
         if (r == null || Update.progress >= 0) {
             if (Update.progress < 0) Update.check(prefs, true) { page.refresh() }
@@ -3218,6 +3269,8 @@ class MainActivity : Activity() {
         var resumeAt: Pair<Int, Int>? = null
         /** how long a channel is on before the screen's rate is changed for it */
         const val SETTLE_MS = 5000L
+        /** from asking for another rate until a TV shows a picture again (a Sony took 1.2 to 1.7 s, by its own log) */
+        const val TV_DARK_MS = 1800L
         /** how far a picture's time may come out of the decoder from the time that went in and still be taken for the same picture */
         const val NEAR_US = 14_500L
         /** a build still being tested: its version name ends in "-beta" (dropping the ending makes it a release) */

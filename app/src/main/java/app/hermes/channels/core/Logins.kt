@@ -65,9 +65,8 @@ object Xtream {
     fun link(server: String, user: String, pass: String): String {
         var s = server.trim()
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "http://$s"
-        // (an address copied with a page of the server behind it: only the server is meant)
-        val slash = s.indexOf('/', s.indexOf("://") + 3)
-        if (slash > 0) s = s.substring(0, slash)
+        // (an address copied with a page of the server behind it: the server, and the folder it lives in, are meant)
+        s = Web.folder(s, "c", "client_area")
         return "$s/player_api.php?username=${enc(user.trim())}&password=${enc(pass.trim())}"
     }
     fun isLogin(link: String) = "/player_api.php?" in link && "action=" !in link
@@ -127,9 +126,11 @@ class Portal(val link: String, private val get: (String, Map<String, String>) ->
 
     /** makes itself known to the portal; throws when no way of asking it answers */
     fun login() {
-        val root = address.substringBefore("/c/").substringBefore("/c").trimEnd('/').let { if (it.endsWith("/stalker_portal")) it.removeSuffix("/stalker_portal") else it }
+        val root = Web.folder(address, "c", "server", "stalker_portal")
+        val host = Web.host(address)
         val ways = (if ("stalker_portal" in address) listOf("$root/stalker_portal/server/load.php") else emptyList()) +
-            listOf("$root/portal.php", "$root/server/load.php", "$root/stalker_portal/server/load.php")
+            listOf("$root/portal.php", "$root/server/load.php", "$root/stalker_portal/server/load.php",
+                "$host/portal.php", "$host/server/load.php", "$host/stalker_portal/server/load.php")
         var last: Exception? = null
         for (w in ways.distinct()) {
             try {
@@ -202,6 +203,20 @@ class Trouble(message: String) : Exception(message)
 
 /** Text as it goes into a web address and comes out of one (UTF-8, as web forms do it: a space is a plus). */
 object Web {
+    /** an address without its path: "http://name:port" */
+    fun host(address: String): String {
+        val slash = address.indexOf('/', address.indexOf("://") + 3)
+        return if (slash > 0) address.substring(0, slash) else address.substringBefore('?')
+    }
+    /** an address up to the folder a server lives in: without a file or a question at its end, nor the [pages] it is known by */
+    fun folder(address: String, vararg pages: String): String {
+        val a = address.substringBefore('?').substringBefore('#')
+        val h = host(a)
+        val parts = a.substring(h.length).split('/').filter { it.isNotEmpty() }.toMutableList()
+        if (parts.isNotEmpty() && '.' in parts.last()) parts.removeAt(parts.size - 1)
+        while (parts.isNotEmpty() && parts.last() in pages) parts.removeAt(parts.size - 1)
+        return h + parts.joinToString("") { "/$it" }
+    }
     private const val SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.*"
     fun enc(s: String): String {
         val b = StringBuilder()

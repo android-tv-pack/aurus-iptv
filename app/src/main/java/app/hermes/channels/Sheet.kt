@@ -21,6 +21,12 @@ import android.util.TypedValue
  */
 class Sheet(private val ui: Ui, private val title: String, private val message: String? = null) {
 
+    companion object {
+        private val shown = ArrayList<Dialog>()
+        /** every dialog that is open closes, as with Back */
+        fun closeAll() { for (d in shown.toList()) try { d.dismiss() } catch (_: Exception) {} }
+    }
+
     private class Item(val label: String, val value: (() -> String)?, val act: () -> Unit)
     private class Button(val label: String, val primary: Boolean, val act: () -> Unit)
 
@@ -146,7 +152,8 @@ class Sheet(private val ui: Ui, private val title: String, private val message: 
         root.addView(card, FrameLayout.LayoutParams(ui.u(440), -2, Gravity.CENTER))
         d.setContentView(root, ViewGroup.LayoutParams(-1, -1))
         d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
-        d.setOnDismissListener { onDismiss() }
+        shown += d
+        d.setOnDismissListener { shown -= d; onDismiss() }
         d.show()
         first?.requestFocus()
     }

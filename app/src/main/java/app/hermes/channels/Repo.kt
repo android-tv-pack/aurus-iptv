@@ -49,7 +49,7 @@ object Repo {
     private fun tail(s: Int) = if (s == 0) "" else "-$s"
 
     /** another playlist is watched from now on */
-    fun switchTo(s: Int) {
+    @Synchronized fun switchTo(s: Int) {
         src = s; gen++; worker = null
         lib = null; gids = emptyArray(); icons = emptyMap(); soon = emptyMap(); error = ""; guideNote = ""; covered = 0; recDays = 0; recCount = 0; guideUrl = ""
     }
@@ -140,7 +140,7 @@ object Repo {
     }
 
     /** a new playlist link was given: what was kept of the old one goes */
-    fun forget(ctx: Context) {
+    @Synchronized fun forget(ctx: Context) {
         listFile(ctx).delete(); extraFile(ctx).delete(); chanFile(ctx).delete(); progFile(ctx).delete(); pastFile(ctx).delete()
         File(ctx.filesDir, "guide.tsv").delete()            // (the file of an earlier version)
         covered = 0
@@ -155,13 +155,16 @@ object Repo {
     fun start(ctx: Context, force: Boolean, ready: () -> Unit, guide: () -> Unit) {
         val app = ctx.applicationContext
         val prefs = Prefs(app)
+        // (a reading that is under way tells whoever asked last, not a screen that is gone)
+        readyNow = ready; guideNow = guide
         if (lib != null && !force) { ready(); if (!busy && soon.isEmpty()) loadGuide(app, prefs, false, guide) else guide(); return }
-        if (busy) return
+        // (what is asked for now takes the place of a reading that is under way: that one ends by itself)
+        if (busy) { if (force) { gen++; worker = null } else return }
         val link = prefs.playlist; val extraLink = prefs.extra; val ownGuide = prefs.guideLink
         if (link.isEmpty()) { error = "none"; ready(); return }
         val s = src; val g = gen
         val me = Any(); worker = me
-        val readyG = Runnable { if (g == gen) ready() }; val guideG = { if (g == gen) guide() }
+        val readyG = Runnable { if (g == gen) readyNow?.invoke() }; val guideG = { if (g == gen) guideNow?.invoke(); Unit }
         Thread({
             try {
                 val lf = listFile(app, s); val ef = extraFile(app, s)
@@ -169,9 +172,9 @@ object Repo {
                 val stale = force || !lf.exists() || System.currentTimeMillis() - lf.lastModified() > FRESH_MS
                 var own: String? = if (lf.exists() && !force) lf.readText() else null
                 var fetched = false
-                if (own == null) { own = listText(link); lf.writeText(own); fetched = true }
+                if (own == null) { own = listText(link); if (!keep(lf, own, g)) return@Thread; fetched = true }
                 var other: String? = if (ef.exists() && !force) ef.readText() else null
-                if (other == null && extraLink.isNotEmpty()) other = try { text(extraLink).also { ef.writeText(it) } } catch (_: Exception) { null }
+                if (other == null && extraLink.isNotEmpty()) other = try { text(extraLink).also { keep(ef, it, g) } } catch (_: Exception) { null }
                 val merged = M3u.merge(M3u.parse(own), other?.let { M3u.parse(it) })
                 if (merged.channels.isEmpty()) throw java.io.IOException("empty")
                 if (g != gen) return@Thread
@@ -185,8 +188,8 @@ object Repo {
                 // an old copy is replaced for the next start
                 if (stale && !fetched) try {
                     val fresh = listText(link)
-                    if (M3u.parse(fresh).channels.isNotEmpty()) lf.writeText(fresh)
-                    if (extraLink.isNotEmpty()) text(extraLink).let { if (it.isNotEmpty()) ef.writeText(it) }
+                    if (M3u.parse(fresh).channels.isNotEmpty()) keep(lf, fresh, g)
+                    if (extraLink.isNotEmpty()) text(extraLink).let { if (it.isNotEmpty()) keep(ef, it, g) }
                 } catch (_: Exception) {}
                 guideWork(app, force, guideG, s, g)
             } catch (e: Exception) {
@@ -195,6 +198,17 @@ object Repo {
                 main.post(readyG)
             } finally { if (worker === me) worker = null }
         }, "channels-list").start()
+    }
+
+    @Volatile private var readyNow: (() -> Unit)? = null
+    @Volatile private var guideNow: (() -> Unit)? = null
+
+    /** keeps what was fetched, whole or not at all; false = the link has changed since [g] and it is no longer wanted */
+    @Synchronized private fun keep(f: File, text: String, g: Int): Boolean {
+        if (g != gen) return false
+        val t = File(f.path + ".tmp")
+        t.writeText(text)
+        return t.renameTo(f)
     }
 
     @Volatile private var guideUrl = ""

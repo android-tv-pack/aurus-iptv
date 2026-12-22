@@ -70,6 +70,7 @@ class FilmPlayActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        Quiet.start()
         ui = Ui(this); prefs = Prefs(this)
         titles = intent.getStringArrayExtra("titles") ?: emptyArray()
         addresses = intent.getStringArrayExtra("addresses") ?: emptyArray()
@@ -200,7 +201,8 @@ class FilmPlayActivity : Activity() {
             val at = if (aim >= 0) aim else p.currentPosition; val all = p.duration
             leftAt = at
             // (the first half minute and the last minutes do not count as "left in the middle")
-            if (!ended && id.isNotEmpty()) prefs.setFilmAt(id, if (all != C.TIME_UNSET && at > 30_000 && at < all - maxOf(60_000L, all / 25)) at else 0L)
+            // (left before the film had come: where it was left the last time still holds)
+            if (!ended && id.isNotEmpty() && all != C.TIME_UNSET && all > 0) prefs.setFilmAt(id, if (at > 30_000 && at < all - maxOf(60_000L, all / 25)) at else 0L)
             p.playWhenReady = false
         }
     }

@@ -69,10 +69,26 @@ internal object Update {
     @Volatile var progress = -1
         private set
     @Volatile private var note = ""
+    /** Android's question, kept until it is answered: it is not shown while another app is in front */
+    @Volatile private var question: Intent? = null
+
+    /** shows Android's question (again); false = there is none any more, the update has to be started anew */
+    fun confirm(ctx: Context): Boolean {
+        val q = question
+        if (q != null) try { ctx.startActivity(Intent(q)); return true } catch (e: Exception) { android.util.Log.w("Channels", "can't show the installer: ${e.javaClass.simpleName}") }
+        drop(ctx)
+        return false
+    }
+    /** forgets a download that was not installed */
+    fun drop(ctx: Context) {
+        question = null; progress = -1; note = ""
+        val pi = ctx.applicationContext.packageManager.packageInstaller
+        for (s in pi.mySessions) try { pi.abandonSession(s.sessionId) } catch (_: Exception) {}
+    }
 
     fun label(): String = when {
         progress in 0..99 -> "Downloading  $progress%"
-        progress >= 100 -> "Waiting for Android's installer"
+        progress >= 100 -> "Confirm the update"
         note.isNotEmpty() -> note
         checking -> "Checking"
         available != null -> available!!.name + " is available"
@@ -192,8 +208,9 @@ internal object Update {
         val status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
-            return i.getParcelableExtra(Intent.EXTRA_INTENT)
+            return i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT).also { question = it }
         }
+        question = null
         progress = -1
         note = when (status) {
             PackageInstaller.STATUS_SUCCESS -> ""
