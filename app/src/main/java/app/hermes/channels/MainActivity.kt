@@ -143,7 +143,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         prefs = Prefs(this)
-        compact = Plus.compact(prefs)
+        compact = Extras.compact(prefs)
         if (Repo.source != prefs.source) Repo.switchTo(prefs.source)
         prefs.migrateEpg()
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         buildOverlays()
         setContentView(root)
         (getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).registerDisplayListener(screenWatch, main)
-        Plus.start(plusHost)
+        Extras.start(extrasHost)
         resumeAt?.let { resumeAt = null; if (it.first >= 0) { page.resume(it); main.post { if (!page.isOpen) openSettings() } } }
         takeDropped()
         favs = prefs.favs.toMutableSet()
@@ -203,7 +203,7 @@ class MainActivity : Activity() {
         main.removeCallbacks(hideInfo)
         for (i in root.childCount - 1 downTo 0) root.getChildAt(i).let { if (it !== backdrop && it !== surface && it !== shade && it !== cues) root.removeViewAt(i) }
         ui = Ui(this)
-        compact = Plus.compact(prefs)
+        compact = Extras.compact(prefs)
         buildOverlays()
         clockTick.run()
         if (at != null) { page.resume(at); openSettingsNow() }
@@ -249,7 +249,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        Plus.resume()
+        Extras.resume()
         buildPlayer()
         // a newer version is looked for once a day (shown in the settings), and the installer's news redraws them
         Update.onChange = { main.post { page.refresh() } }
@@ -269,9 +269,8 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        screenHeld = false; main.removeCallbacks(screenFirst)
-        Plus.stop(resumeAt != null)
-        other = false
+        screenHeld = false; coverDue = false; main.removeCallbacks(screenFirst)
+        Extras.stop(resumeAt != null)
         main.removeCallbacksAndMessages(null)
         sleepMin = 0; sleepAt = 0L; sleepWarned = false
         shade.visibility = View.GONE
@@ -311,7 +310,7 @@ class MainActivity : Activity() {
             else -> l.indexOf(w)
         }
         if (w != null && current == i && player?.playbackState == Player.STATE_READY) return
-        play(if (i in l.channels.indices && !Plus.hides(l.channels[i])) i else scope.firstOrNull() ?: 0)
+        play(if (i in l.channels.indices && !Extras.hides(l.channels[i])) i else scope.firstOrNull() ?: 0)
     }
 
     private fun onGuide() {
@@ -632,7 +631,6 @@ class MainActivity : Activity() {
      * many pictures a second, how much data a second, and the sound. It is what the provider sends; the app plays it as it is.
      */
     private fun techLine(): String {
-        if (other) return Plus.otherLine()
         val p = player ?: return ""
         val parts = ArrayList<String>()
         val v = p.videoFormat ?: tracks(C.TRACK_TYPE_VIDEO).firstOrNull { it.selected }?.format
@@ -972,14 +970,14 @@ class MainActivity : Activity() {
         val known = if (playKey.isNotEmpty()) prefs.rate(playKey) else 0f
         Log.i(tag, "#${current + 1} ${"%.2f".format(Locale.US, fps)} pictures a second by the stream's own times (${SystemClock.elapsedRealtime() - startedAt} ms in" + (if (known > 0f) ", remembered ${"%.2f".format(Locale.US, known)}" else "") + ")")
         // (a rate the stream declared, or one timed already, gives way to it as well)
-        if (fps <= 0f || own) return
+        if (fps <= 0f || own) { coverOff.run(); return }
         rated = true; own = true
         channelFps = fps
         if (playKey.isNotEmpty() && kotlin.math.abs(known - fps) > 0.3f) prefs.setRate(playKey, fps)
         page.refresh()
-        if (browsing || other || !prefs.matchRate) return
+        if (browsing || !prefs.matchRate) { coverOff.run(); return }
         val g = playGen
-        val go = Runnable { if (g == playGen && !browsing) matchScreen() }
+        val go = Runnable { if (g == playGen) { if (!browsing) matchScreen(); coverOff.run() } }
         // (after a moment's stay only, as with a remembered rate)
         val wait = 350 - (SystemClock.elapsedRealtime() - startedAt)
         if (wait > 0) main.postDelayed(go, wait) else go.run()
@@ -1013,7 +1011,9 @@ class MainActivity : Activity() {
         val cur = d.mode
         val modes = d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
         val i = Rate.pick(fps, FloatArray(modes.size) { modes[it].refreshRate })
-        return if (i < 0) 0 else modes[i].modeId
+        if (i < 0) return 0
+        // (59.94 and 60 a second, or 23.98 and 24: the TV would go dark for a difference nobody sees)
+        return if (Rate.same(modes[i].refreshRate, cur.refreshRate)) cur.modeId else modes[i].modeId
     }
 
     /** how many rates the screen offers at its present size (many projectors and some TVs offer one only) */
@@ -1050,12 +1050,14 @@ class MainActivity : Activity() {
         if (!screenHeld) return@Runnable
         screenHeld = false
         Log.i(tag, "screen: changed, playing on")
-        if (!paused && !held && !other) player?.play()
+        if (!paused && !held) player?.play()
+        coverOff.run()
     }
     private fun holdForScreen() {
         val p = player ?: return
-        if (other || held || paused) return
+        if (held || paused) return
         screenHeld = true
+        if (firstPicture && !coverDue) { coverDue = true; coverUp(0) }
         p.pause()
         screenTimed = true
         main.removeCallbacks(screenFree); main.postDelayed(screenFree, 4500)
@@ -1108,7 +1110,7 @@ class MainActivity : Activity() {
         val l = lib ?: return
         val rows = (recents.take(10) + favs.filter { it !in recents.take(10) }).mapNotNull { k ->
             val i = l.indexOf(k)
-            if (i < 0 || Plus.hides(l.channels[i])) null else k + "\t" + l.channels[i].name.replace('\t', ' ') + "\t" + Repo.logo(i)
+            if (i < 0 || Extras.hides(l.channels[i])) null else k + "\t" + l.channels[i].name.replace('\t', ' ') + "\t" + Repo.logo(i)
         }
         prefs.homeRows = rows
         Home.publish(this, rows)
@@ -1154,13 +1156,15 @@ class MainActivity : Activity() {
         // (while channels are changed one after another the screen stays as it is: a change of its rate makes the TV go dark for a moment)
         if (!again) { settled = false; main.removeCallbacks(settle); if (!preview) main.postDelayed(settle, SETTLE_MS) }
         first = First()
+        coverDue = false; main.removeCallbacks(coverOff)
         screenHeld = false; main.removeCallbacks(screenFree); main.removeCallbacks(screenFirst)
         if (!preview && !browsing && prefs.matchRate && playKey.isNotEmpty()) prefs.rate(playKey).let { if (it > 0f) {
             channelFps = it
             @Suppress("DEPRECATION") val now = windowManager.defaultDisplay.mode.modeId
             val want = modeFor(it)
-            if (want != 0 && want != now && !other && !held) { screenHeld = true; main.postDelayed(screenFirst, 350) } else rateKnown()
+            if (want != 0 && want != now && !held) { screenHeld = true; main.postDelayed(screenFirst, 350) } else rateKnown()
         } }
+        rateAwaited = !again && !preview && !browsing && prefs.matchRate && playKey.isNotEmpty() && channelFps == 0f && screenRates() > 1
         mending = "mend" in trial || i in tryMend || playKey in prefs.mended
         // a channel known to send several sounds: the wanted one is read from the start (the first needs no picking)
         sounds = soundsOf[playKey].orEmpty()
@@ -1180,22 +1184,13 @@ class MainActivity : Activity() {
                 if (shade.visibility != View.VISIBLE) { shade.alpha = 0f; shade.visibility = View.VISIBLE }
                 shade.animate().alpha(1f).setDuration(140).setListener(null).start()
             }
+            // (the last picture stays, unless the screen is going to change or may have to)
+            else -> if (!preview && !browsing && (screenHeld || rateAwaited)) coverUp(140)
         }
         val nowSec = System.currentTimeMillis() / 1000
         // (an address in a form there is no reader for must not take the app down: the channel is said not to play)
         val gen = playGen
         fun go(address: String) {
-            // (an extra) a channel that is played by another engine: the app's own player lets the surface go and waits
-            if (playKey.isNotEmpty() && Plus.takes(playKey)) {
-                main.removeCallbacks(probe); main.removeCallbacks(tunnelCheck); main.removeCallbacks(settle)
-                p.stop()
-                if (!other) { other = true; p.clearVideoSurface() }
-                shade.visibility = View.VISIBLE
-                screenOn.playing(true)
-                Plus.play(address, surface)
-                return
-            }
-            if (other) { other = false; Plus.letGo(); p.setVideoSurfaceView(surface) }
             val src = try { source(address) } catch (e: Exception) {
                 Log.w(tag, "#${i + 1} no reader for this kind of address (${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName})")
                 p.stop()
@@ -1229,7 +1224,7 @@ class MainActivity : Activity() {
     private fun listed(id: String): List<Int> {
         val l = lib ?: return emptyList()
         val all = l.list(id, favs, recents)
-        return if (Plus.PRESENT) all.filter { !Plus.hides(l.channels[it]) } else all
+        return all.filter { !Extras.hides(l.channels[it]) }
     }
 
     /** the device has a decoder of its own for this kind of sound */
@@ -1265,10 +1260,17 @@ class MainActivity : Activity() {
     private inner class Speech : androidx.media3.common.audio.BaseAudioProcessor() {
         private var six = false
         private var level = 0
+        /** 3, 4 or 5 channels of sound: some boxes have no output for that many and the channel did not play; made two (0 = not so) */
+        private var odd = 0
         private var b0 = 1.0; private var b1 = 0.0; private var b2 = 0.0; private var a1 = 0.0; private var a2 = 0.0
         private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
         override fun onConfigure(f: androidx.media3.common.audio.AudioProcessor.AudioFormat): androidx.media3.common.audio.AudioProcessor.AudioFormat {
             level = prefs.speech
+            odd = if (f.encoding == C.ENCODING_PCM_16BIT && f.channelCount in 3..5) f.channelCount else 0
+            if (odd > 0) {
+                Log.i(tag, "$odd channels of sound are made two")
+                return androidx.media3.common.audio.AudioProcessor.AudioFormat(f.sampleRate, 2, C.ENCODING_PCM_16BIT)
+            }
             if (level == 0 || f.encoding != C.ENCODING_PCM_16BIT || (f.channelCount != 2 && f.channelCount != 6)) return androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET
             six = f.channelCount == 6
             Log.i(tag, "speech made clearer (${if (level == 1) "on" else "strong"}): ${f.channelCount} channels of sound at ${f.sampleRate} Hz")
@@ -1283,6 +1285,20 @@ class MainActivity : Activity() {
         override fun onFlush(streamMetadata: androidx.media3.common.audio.AudioProcessor.StreamMetadata) { x1 = 0.0; x2 = 0.0; y1 = 0.0; y2 = 0.0 }
         private fun clip(v: Double) = (if (v > 32767.0) 32767.0 else if (v < -32768.0) -32768.0 else v).toInt().toShort()
         override fun queueInput(input: java.nio.ByteBuffer) {
+            if (odd > 0) {
+                val n = input.remaining() / (2 * odd)
+                val o = replaceOutputBuffer(n * 4)
+                for (i in 0 until n) {
+                    val l = input.short.toDouble(); val r = input.short.toDouble()
+                    // (3: a centre; 4: a centre and one behind, or two behind; 5: a centre and two behind)
+                    val c = input.short.toDouble()
+                    val b1 = if (odd > 3) input.short.toDouble() else 0.0
+                    val b2 = if (odd > 4) input.short.toDouble() else b1
+                    o.putShort(clip((l + 0.7 * c + 0.5 * b1) * 0.6)); o.putShort(clip((r + 0.7 * c + 0.5 * b2) * 0.6))
+                }
+                o.flip()
+                return
+            }
             val frames = input.remaining() / (if (six) 12 else 4)
             val out = replaceOutputBuffer(frames * 4)
             if (six) {
@@ -1346,12 +1362,10 @@ class MainActivity : Activity() {
             .button("Close").show { if (page.isOpen) page.focus() }
     }
 
-    /** the channel that is on is played by another engine (an extra) */
-    private var other = false
     /** something else plays (an extra): the app's own player waits */
     private var held = false
 
-    private val plusHost = object : PlusHost {
+    private val extrasHost = object : ExtrasHost {
         override val activity get() = this@MainActivity
         override val ui get() = this@MainActivity.ui
         override val prefs get() = this@MainActivity.prefs
@@ -1362,7 +1376,7 @@ class MainActivity : Activity() {
         override fun watch(key: String) {
             val l = lib ?: return
             val i = l.indexOf(key)
-            if (i < 0 || Plus.hides(l.channels[i])) return
+            if (i < 0 || Extras.hides(l.channels[i])) return
             if (page.isOpen) page.close()
             if (browsing) closeBrowse(false)
             hideGuide(); closeOptions()
@@ -1372,12 +1386,10 @@ class MainActivity : Activity() {
         override fun say(text: String) { this@MainActivity.say(text); if (text.isNotEmpty()) main.postDelayed({ if (note.text == text) this@MainActivity.say("") }, 3500) }
         override fun restyle() = this@MainActivity.restyle()
         override fun refocus() { if (page.isOpen) { page.refresh(); page.focus() } else if (guideBox.visibility == View.VISIBLE) guideList.requestFocus() else if (browsing) groupList.requestFocus() }
-        override fun replay() { if (current >= 0) play(current, true) }
-        override fun picture() { uncover(); firstPicture = true; this@MainActivity.say("") }
+        override fun playing(on: Boolean) = screenOn.playing(on)
         override fun hold(on: Boolean) {
             held = on
             if (on) {
-                if (other) { other = false; Plus.letGo(); player?.setVideoSurfaceView(surface) }
                 if (page.isOpen) page.close()
                 if (browsing) closeBrowse(false)
                 hideGuide(); closeOptions()
@@ -1403,14 +1415,47 @@ class MainActivity : Activity() {
             if (page.isOpen) page.refresh()
             publishHome()
             // (the channel that plays is one that is no longer shown: the first that is)
-            if (current in l.channels.indices && Plus.hides(l.channels[current])) scope.firstOrNull()?.let { play(it) }
+            if (current in l.channels.indices && Extras.hides(l.channels[current])) scope.firstOrNull()?.let { play(it) }
         }
     }
 
+    // ---- the new channel's picture is shown once it can stay: not while the screen still changes its rate (it stood still
+    // there until the screen was ready), and on a channel never watched before not until its rate is known, a moment later
+    // (it was seen, then the screen went dark for it)
+    /** the picture is there and waits under the cover */
+    private var coverDue = false
+    /** the cover is up for a reason of its own, whatever is chosen for a change of channel */
+    private var coverSoft = false
+    private val coverOff = Runnable { if (coverDue && !screenHeld) { coverDue = false; uncover(); soundIn() } }
+
+    /** the picture goes dark until the new channel's can be shown */
+    private fun coverUp(ms: Long) {
+        coverSoft = true
+        shade.animate().cancel()
+        if (ms == 0L) { shade.alpha = 1f; shade.visibility = View.VISIBLE; return }
+        if (shade.visibility != View.VISIBLE) { shade.alpha = 0f; shade.visibility = View.VISIBLE }
+        shade.animate().alpha(1f).setDuration(ms).setListener(null).start()
+    }
+
+    /** the first picture is there */
+    private fun pictureCame() {
+        coverDue = true
+        main.removeCallbacks(coverOff)
+        // (the time the stream's own rate needs to be read, where it is not known; a stream that does not tell is shown then)
+        if (screenHeld) return
+        if (rateAwaited && !rated && !browsing) main.postDelayed(coverOff, 450) else coverOff.run()
+    }
+    /** the channel that plays was never watched: its rate, and so whether the screen has to change, is not known yet */
+    private var rateAwaited = false
+
+    private fun soundIn() { if (!faded) { faded = true; fadeTo(1f, 220) } }
+
     /** the new channel's picture is there: it is shown at once, or (with the soft change) comes up out of the dark */
     private fun uncover() {
+        val soft = prefs.changeLook == 2 || (coverSoft && prefs.changeLook == 0)
+        coverSoft = false
         shade.animate().cancel()
-        if (prefs.changeLook == 2 && shade.visibility == View.VISIBLE && !browsing) {
+        if (soft && shade.visibility == View.VISIBLE && !browsing) {
             shade.animate().alpha(0f).setDuration(280).setListener(object : android.animation.AnimatorListenerAdapter() {
                 private var off = false
                 override fun onAnimationCancel(a: android.animation.Animator) { off = true }
@@ -1430,12 +1475,12 @@ class MainActivity : Activity() {
             val name = when (state) { Player.STATE_BUFFERING -> "buffering"; Player.STATE_READY -> "ready"; Player.STATE_ENDED -> "ended"; else -> "idle" }
             Log.i(tag, "#${current + 1} $name after ${SystemClock.elapsedRealtime() - startedAt} ms")
             if (state == Player.STATE_BUFFERING && firstPicture && slowPieces >= 2) saySlow()
-            if (state == Player.STATE_READY && !faded) { faded = true; fadeTo(1f, 220) }
+            if (state == Player.STATE_READY && !coverDue) soundIn()
         }
-        // (while the other engine plays, the app's own player stands still: the screen stays on for that one)
-        override fun onIsPlayingChanged(isPlaying: Boolean) { if (!other) screenOn.playing(isPlaying) }
+        // (while multi-view plays, the app's own player stands still: multi-view says itself when it plays)
+        override fun onIsPlayingChanged(isPlaying: Boolean) { if (!held) screenOn.playing(isPlaying) }
         override fun onRenderedFirstFrame() {
-            uncover()
+            pictureCame()
             if (!sleepWarned) say("")
             firstPicture = true
             Log.i(tag, "#${current + 1} first picture after ${SystemClock.elapsedRealtime() - startedAt} ms")
@@ -1464,6 +1509,12 @@ class MainActivity : Activity() {
                     else -> null
                 }
                 if (g.type == C.TRACK_TYPE_VIDEO && f.frameRate > 0f) gotRate(f.frameRate, "declared")
+                // (a picture of another shape: its place is made ready before it comes, under the cover, so that neither the last
+                // picture nor the first of the new ones is seen pulled out of shape)
+                if (g.type == C.TRACK_TYPE_VIDEO && !firstPicture && f.width > 0 && f.height > 0) {
+                    val r = f.width * (if (f.pixelWidthHeightRatio > 0f) f.pixelWidthHeightRatio else 1f) / f.height
+                    if (kotlin.math.abs(r - videoAspect) > 0.01f) { coverUp(0); videoAspect = r; placeSurface() }
+                }
                 if (g.type == C.TRACK_TYPE_VIDEO && f.width > 0) parts += "${f.width} x ${f.height}" + (if (kind != null) "  $kind" else "")
                 else if (g.type == C.TRACK_TYPE_AUDIO && kind != null) parts += kind
             }
@@ -1504,7 +1555,9 @@ class MainActivity : Activity() {
                 retries++
                 if (retries == 2 && tunnel) noTunnel.add(current)
                 if (net && retries >= 2) { shade.visibility = View.VISIBLE; say("The channel's server is not answering.\nTrying again \u2026") }
-                main.postDelayed({ play(current, true, browsing) }, if (net) 1200L * retries else if (retries == 1) 0L else 300L * retries)
+                // (only while that channel is still the one that is on: a try left over from it started the next channel again)
+                val g = playGen
+                main.postDelayed({ if (g == playGen) play(current, true, browsing) }, if (net) 1200L * retries else if (retries == 1) 0L else 300L * retries)
                 return
             }
             // (the last picture of the channel before would stay under the words)
@@ -1610,7 +1663,7 @@ class MainActivity : Activity() {
         infoHint = ui.label(10f, white(105)).apply { text = "Hold OK   sound, subtitles, picture size" }
         col.addView(infoHint, LinearLayout.LayoutParams(-1, -2).apply { topMargin = u(5) })
         chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
-        for (i in 0..7) {
+        for (i in 0..6) {
             val t = ui.label(11.5f, ui.fg, true).apply {
                 isFocusable = true
                 isClickable = true
@@ -1626,7 +1679,9 @@ class MainActivity : Activity() {
             chips += t
             chipRow.addView(t, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = u(6) })
         }
-        col.addView(chipRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = u(9) })
+        // (with large text, or on a recorded channel, the choices are wider than the bar: the row moves along with the focus)
+        val chipScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFocusable = false; addView(chipRow) }
+        col.addView(chipScroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = u(9) })
         infoBar.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = u(18) })
         infoClock = ui.label(22f, white(235)).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) }
         infoBar.addView(infoClock)
@@ -1755,14 +1810,14 @@ class MainActivity : Activity() {
             paused = true
             pausedAt = if (shiftAt > 0L) shiftAt else System.currentTimeMillis()
             pausedSince = SystemClock.elapsedRealtime()
-            if (other) Plus.otherPause(true) else p.pause()
+            p.pause()
             if (shiftProgsFor != current) loadShiftProgs(current)
             showInfo()
         } else {
             val stood = SystemClock.elapsedRealtime() - pausedSince
             // after a moment's pause what was fetched plays on; after a longer one it is asked for again from where it stopped
             val back = prefs.resumeBack * 1000L
-            if (stood < 8000 && back == 0L) { paused = false; if (other) Plus.otherPause(false) else p.play(); showInfo() } else play(current, at = pausedAt - back)
+            if (stood < 8000 && back == 0L) { paused = false; p.play(); showInfo() } else play(current, at = pausedAt - back)
         }
     }
 
@@ -1851,24 +1906,21 @@ class MainActivity : Activity() {
         }
         4 -> "Picture   " + PICTURE[pictureMode]
         5 -> "Lip sync   " + (if (prefs.soundDelay == 0) "0" else (if (prefs.soundDelay > 0) "sound +" else "sound \u2212") + kotlin.math.abs(prefs.soundDelay) + " ms") + "   \u25B2\u25BC"
-        7 -> Plus.engineChip(playKey).orEmpty()
         else -> "Sleep   " + if (sleepAt == 0L) "off" else "${((sleepAt - SystemClock.elapsedRealtime() + 59_999) / 60_000).coerceAtLeast(1)} min"
     }
 
     private fun refreshChips() {
-        for ((i, c) in chips.withIndex()) c.text = (if (other) Plus.otherChip(i) else null) ?: chipText(i)
+        for ((i, c) in chips.withIndex()) c.text = chipText(i)
         // pausing and starting over need the channel to be recorded
         val rec = canShift()
         chips[0].visibility = if (rec) View.VISIBLE else View.GONE
         chips[1].visibility = if (rec && (shiftAt > 0L || paused || Repo.nowNext(current, System.currentTimeMillis()).first != null)) View.VISIBLE else View.GONE
         // (with the hardware keeping step there is nothing to set)
         chips[5].visibility = if (tunnel) View.GONE else View.VISIBLE
-        chips[7].visibility = if (Plus.engineChip(playKey) != null) View.VISIBLE else View.GONE
     }
 
     /** OK on a choice goes to its next value */
     private fun step(i: Int) {
-        if (other && Plus.otherStep(i)) return
         val sel = selector ?: return
         when (i) {
             0 -> { closeOptions(); togglePause() }
@@ -1924,7 +1976,6 @@ class MainActivity : Activity() {
                 lib?.let { if (testStream == null && current >= 0) prefs.setPicture(it.keyOf(current), pictureMode) }
                 placeSurface()
             }
-            7 -> { Plus.engineStep(playKey); closeOptions(); play(current, true) }
             else -> setSleep(when (sleepMin) { 0 -> 30; 30 -> 60; 60 -> 90; else -> 0 })
         }
     }
@@ -2076,7 +2127,7 @@ class MainActivity : Activity() {
             h.name.text = name
             h.name.setTextColor(if (shownHere) accent else if (id == "search" || id == "settings" || id == "source") white(185) else white(235))
             h.name.typeface = Typeface.create(if (shownHere) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
-            h.count.text = Plus.groupNote(id) ?: groupCounts[id]?.let { String.format(Locale.US, "%,d", it) } ?: ""
+            h.count.text = Extras.groupNote(id) ?: groupCounts[id]?.let { String.format(Locale.US, "%,d", it) } ?: ""
             return row
         }
     }
@@ -2269,10 +2320,10 @@ class MainActivity : Activity() {
                 "search" -> askSearch()
                 "settings" -> openSettings()
                 "source" -> sourceSheet { if (browsing) groupList.requestFocus() }
-                else -> if (!Plus.groupClick(id)) { choose(id, false); if (shown.isNotEmpty()) putListsAway() }
+                else -> if (!Extras.groupClick(id)) { choose(id, false); if (shown.isNotEmpty()) putListsAway() }
             }
         }
-        groupList.setOnItemLongClickListener { _, _, p, _ -> Plus.groupHeld(groupRows[p].first, groupRows[p].second) }
+        groupList.setOnItemLongClickListener { _, _, p, _ -> Extras.groupHeld(groupRows[p].first, groupRows[p].second) }
         groupList.setOnKeyListener { _, k, ev ->
             when (k) {
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { if (ev.action == KeyEvent.ACTION_DOWN && shown.isNotEmpty()) putListsAway(); true }
@@ -2561,7 +2612,7 @@ class MainActivity : Activity() {
             val on = g.start <= t && t < g.stop
             (row.getChildAt(0) as TextView).apply { text = dayHm(g.start); setTextColor(if (on) accent else white(150)) }
             val col = row.getChildAt(1) as LinearLayout
-            (col.getChildAt(0) as TextView).apply { text = (lib?.channels?.getOrNull(guideOf)?.let { Plus.programmeMark(Library.keyOf(it), g) } ?: "") + g.title; setTextColor(if (on) accent else if (g.stop <= t) (if (guideRec) white(200) else white(110)) else ui.fg) }
+            (col.getChildAt(0) as TextView).apply { text = (lib?.channels?.getOrNull(guideOf)?.let { Extras.programmeMark(Library.keyOf(it), g) } ?: "") + g.title; setTextColor(if (on) accent else if (g.stop <= t) (if (guideRec) white(200) else white(110)) else ui.fg) }
             (col.getChildAt(1) as TextView).apply { text = g.desc; visibility = if (g.desc.isEmpty()) View.GONE else View.VISIBLE }
             return row
         }
@@ -2587,7 +2638,7 @@ class MainActivity : Activity() {
             val now = System.currentTimeMillis()
             if (g.start > now) {
                 val c = lib?.channels?.getOrNull(guideOf)
-                if (c != null && Plus.programme(Library.keyOf(c), c.name, g)) guideAdapter.notifyDataSetChanged()
+                if (c != null && Extras.programme(Library.keyOf(c), c.name, g)) guideAdapter.notifyDataSetChanged()
                 return@setOnItemClickListener
             }
             if (rule == null || !canShift() || g.start < now - rule.days * 86_400_000L + 120_000) return@setOnItemClickListener
@@ -2621,7 +2672,7 @@ class MainActivity : Activity() {
         guideRec = i == current && canShift() && days > 0
         guideOf = i
         val name = l.channels[i].name.uppercase(Locale.getDefault()) + (if (guideRec) "\nOK PLAYS A PROGRAMME FROM ITS BEGINNING  \u00B7  $days DAYS BACK" else "") +
-            Plus.guideHint().let { if (it.isEmpty()) "" else "\n" + it }
+            Extras.guideHint().let { if (it.isEmpty()) "" else "\n" + it }
         guideTitle.text = name
         guideBox.visibility = View.VISIBLE
         progs = emptyList(); guideAdapter.notifyDataSetChanged()
@@ -2880,7 +2931,7 @@ class MainActivity : Activity() {
     }
 
     private fun openSettings() {
-        if (Plus.settingsAsked { openSettingsNow() }) return
+        if (Extras.settingsAsked { openSettingsNow() }) return
         openSettingsNow()
     }
 
@@ -2970,7 +3021,6 @@ class MainActivity : Activity() {
                     val step = if (kotlin.math.abs(v + d) < 200) 20 else 100
                     prefs.soundDelay = if (step == 100) (v + 100 * d) / 100 * 100 else v + 20 * d
                     delayUs = prefs.soundDelay * 1000L
-                    if (other) Plus.otherDelay(prefs.soundDelay)
                 },
                 Page.Row("Refresh rate", "The TV is switched to the channel's rate, for even motion. It goes dark for a moment each time it switches",
                     { if (screenRates() < 2) "One rate only" else if (!prefs.matchRate) "Off" else if (prefs.rateWait) "Auto, once you stay on a channel" else "Auto, at once" },
@@ -2996,9 +3046,9 @@ class MainActivity : Activity() {
                 Page.Row("Up on the remote", "Which way Up and Down go through the channels", { if (prefs.upIsNext) "Next channel" else "Previous channel" }) {
                     prefs.upIsNext = !prefs.upIsNext
                 }
-            )),
+            ) + Extras.playRows()),
             Page.Tab("Interface", "How the app looks while you watch. The sleep timer is not here: hold OK while watching, it is the last choice in the bar.",
-                rows = listOf(
+                rows = Extras.lookRows() + listOf(
                 Page.Row("Text colour", "Soft white, warm, or bright", { Ui.TONES[prefs.textTone.coerceIn(0, Ui.TONES.size - 1)].first }) { d ->
                     prefs.textTone = (prefs.textTone + (if (d == 0) 1 else d) + Ui.TONES.size) % Ui.TONES.size
                     restyle()
@@ -3062,8 +3112,8 @@ class MainActivity : Activity() {
                 }
             ))
         )
-        // (the extras' tab, where a build has them, stands before About)
-        val extra = Plus.tab()
+        // (it stands before About)
+        val extra = Extras.tab()
         page.open(if (extra != null) tabs.dropLast(1) + extra + tabs.last() else tabs)
     }
 
@@ -3075,7 +3125,7 @@ class MainActivity : Activity() {
         val l = lib
         val i = if (l != null) Library.numbered(typed, l.channels.size) else -1
         typed = ""; digits.visibility = View.GONE
-        if (i >= 0 && l != null && !Plus.hides(l.channels[i])) { scopeName = Library.ALL; scope = listed(Library.ALL); prefs.scope = scopeName; play(i) }
+        if (i >= 0 && l != null && !Extras.hides(l.channels[i])) { scopeName = Library.ALL; scope = listed(Library.ALL); prefs.scope = scopeName; play(i) }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -3094,7 +3144,6 @@ class MainActivity : Activity() {
                 if (chips[5].isFocused) {
                     prefs.soundDelay = prefs.soundDelay + (if (keyCode == KeyEvent.KEYCODE_DPAD_UP) 20 else -20)
                     delayUs = prefs.soundDelay * 1000L
-                    if (other) Plus.otherDelay(prefs.soundDelay)
                     say(""); refreshChips()
                 }
                 return true

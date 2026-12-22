@@ -11,7 +11,7 @@ import android.widget.TextView
 /** The look shared by every screen of the app: sizes relative to a 540-unit-high screen, colours, text. */
 class Ui(val a: Activity) {
     private val unit = a.resources.displayMetrics.heightPixels / 540f
-    val accent = Plus.accent(Prefs(a)).let { if (it != 0) it else CYAN }
+    val accent = Extras.accent(Prefs(a)).let { if (it != 0) it else CYAN }
     /** the colour of text (Settings > Interface > Text colour): soft white unless chosen otherwise, easier on the eyes than pure white */
     val fg: Int = TONES[Prefs(a).textTone.coerceIn(0, TONES.size - 1)].second
     val ink = Color.rgb(8, 11, 22)
@@ -21,7 +21,7 @@ class Ui(val a: Activity) {
     /** the text's colour, see-through by [alpha] (also used for the faint fills of cards and rows) */
     fun white(alpha: Int) = Color.argb(alpha, Color.red(fg), Color.green(fg), Color.blue(fg))
 
-    private val textScale = Plus.textScale(Prefs(a))
+    private val textScale = Extras.textScale(Prefs(a))
     fun label(size: Float, color: Int, medium: Boolean = false, lines: Int = 1) = TextView(a).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, u(size) * textScale)
         setTextColor(if (color == Color.WHITE) fg else color)

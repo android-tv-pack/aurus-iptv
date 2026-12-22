@@ -2,6 +2,8 @@ package app.hermes.channels
 
 import app.hermes.channels.core.Rate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class RateTest {
@@ -77,5 +79,12 @@ class RateTest {
         // uneven
         assertEquals(0f, Rate.early(LongArray(64) { it * 40_000L + (if (it % 2 == 0) 0 else 15_000) }), 0f)
         assertEquals(0f, Rate.early(LongArray(10) { it * 40_000L }), 0f)
+    }
+
+    @Test fun ratesThatLookTheSame() {
+        assertTrue(Rate.same(59.94006f, 60.000004f))
+        assertTrue(Rate.same(23.976025f, 24.000002f))
+        assertFalse(Rate.same(24f, 25f))
+        assertFalse(Rate.same(50f, 59.94006f))
     }
 }

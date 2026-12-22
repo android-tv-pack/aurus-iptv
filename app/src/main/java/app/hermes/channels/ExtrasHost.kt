@@ -5,8 +5,8 @@ import android.view.KeyEvent
 import android.widget.FrameLayout
 import app.hermes.channels.core.Library
 
-/** What the extras ([Plus]) may ask of the app. */
-interface PlusHost {
+/** What [Extras] and [MultiView] may ask of the app. */
+interface ExtrasHost {
     val activity: MainActivity
     val ui: Ui
     val prefs: Prefs
@@ -27,10 +27,8 @@ interface PlusHost {
     fun recent(): List<Int>
     /** which channels are shown has changed */
     fun relist()
-    /** plays the channel that is on once more (the way it is played has changed) */
-    fun replay()
-    /** another engine shows its first picture */
-    fun picture()
+    /** something other than the app's own player plays, or has stopped: the screen is kept on for it, or let go */
+    fun playing(on: Boolean)
     /** the app's own playing stops ([on]) for something else to play, or may go on again */
     fun hold(on: Boolean)
     /** a plain player of its own, for another picture; whoever asks for it lets it go */

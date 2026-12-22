@@ -55,15 +55,12 @@ object Abouts {
         "GitHub" to "The app's source, new versions, and where to report a fault or ask for something. OK shows the address as a code for your phone.",
         "Buy me a Ko-fi" to "Aurus IPTV is free and stays free. If it is useful to you, you can support its development with a coffee. OK shows the address as a code for your phone.",
         "Open-source parts" to "What the app is built with, and under which licences.",
-        // the extras (Aurus Plus)
-        "Aurus Plus" to "Extras for the app: colours, text size, multi-view, a second player, a PIN for groups and the settings, reminders. " +
-            "One purchase unlocks them for good on your devices; watching itself stays free.",
+        // (see Extras)
         "Colour" to "The colour of what is in focus, the bars and the marks, everywhere in the app.",
         "Text size" to "The size of the text in the lists, the guide and the settings.",
         "Channel list" to "Roomy: each channel with its logo. Compact: names only, more channels on the screen at once.",
         "Multi-view" to "Up to four channels at once; the sound comes from the one in focus. Each picture is a stream of its own from your provider.",
         "Pictures in multi-view" to "How many channels multi-view shows at once. Some boxes can decode only two HD pictures together.",
-        "Engine" to "VLC for a channel the usual player cannot play: hold OK on it while watching, then Engine.",
         "PIN" to "Four digits, asked for before locked groups are shown. Lock a group by holding OK on it in the channel list.",
         "Lock the settings" to "The PIN is asked for before the settings open, so nobody can unlock groups or change the playlist without it.",
         "Reminders" to "Programmes you asked to be told of. Set one with OK on a later programme in the programme list.",

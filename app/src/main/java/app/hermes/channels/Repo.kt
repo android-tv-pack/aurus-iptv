@@ -258,6 +258,8 @@ object Repo {
                 tc.delete(); tp.delete(); tq.delete()
                 if (g == gen) guideNote = if (cf.exists()) "" else "Could not read the EPG"
                 Log.w(TAG, "guide failed: ${e.javaClass.simpleName}")
+                // (asked for again in five minutes, not in half an hour: see keepFresh)
+                if (g == gen) soonAt = System.currentTimeMillis() - 1500_000
             }
             main.post { if (g == gen) changed() }
         } else if (g == gen) guideNote = ""

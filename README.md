@@ -6,7 +6,7 @@
 
 A fast, ad-free player for your own IPTV playlist on Android TV and Google TV boxes. You give it a playlist link (M3U) from your provider; it shows the channels with logos and a programme guide, and plays them.
 
-Aurus IPTV brings **no channels of its own**. It has no adverts, no account and no tracking, and your playlist link stays on the device. It is part of [Android TV Pack](https://github.com/android-tv-pack), next to the [Aurora launcher](https://github.com/android-tv-pack/aurora-launcher).
+Aurus IPTV brings **no channels of its own**. Everything in it is free: there is no paid version and nothing is held back. It has no adverts, no account and no tracking, and your playlist link stays on the device. It is part of [Android TV Pack](https://github.com/android-tv-pack), next to the [Aurora launcher](https://github.com/android-tv-pack/aurora-launcher).
 
 ## Screenshots
 
@@ -21,7 +21,7 @@ The pictures show a demonstration playlist of open films (Big Buck Bunny and Tea
 ## Install
 
 1. Download **Aurus-IPTV-beta.apk** from the newest entry on the [releases page](https://github.com/android-tv-pack/aurus-iptv/releases).
-   Direct link, for the *Downloader* app on the TV: `https://github.com/android-tv-pack/aurus-iptv/releases/download/v0.34-beta/Aurus-IPTV-beta.apk` (the link names the version, so it changes with each beta)
+   Direct link, for the *Downloader* app on the TV: `https://github.com/android-tv-pack/aurus-iptv/releases/download/v0.35-beta/Aurus-IPTV-beta.apk` (the link names the version, so it changes with each beta)
    Once installed, the app updates itself: Settings (MENU) > About > *Aurus IPTV update*.
 2. Put it on the TV and open it: with a file manager app, with the *Downloader* app, or from a USB stick. Android asks once to allow installs from that app.
 3. Open **Aurus IPTV**, press **MENU** (or choose *Settings* at the bottom of the channel lists), and add your playlist under *Playlists*.
@@ -43,6 +43,10 @@ Typing a long link with a remote is slow. With a computer on the same network, `
 - **Sound your way**: Dolby Digital and Dolby Digital Plus passed on to the TV or decoded in the device, shown against what the TV says it takes; clearer speech for sound decoded in the device.
 - **Quality**: channels sent in several qualities follow the connection, or always show the best.
 - **Refresh rate matching**: the TV is switched to the channel's rate (50, 60 or 24 Hz) once you stay on a channel, for even motion.
+- **Multi-view**: two to four channels at once, the sound from the one in focus (how many depends on the box's decoders).
+- **PIN**: locks groups of channels, and the settings.
+- **Reminders** for programmes that have not begun (while the app is open).
+- **Your look**: seven colours, three text sizes, a roomy or compact channel list.
 - **Recent channels on the TV's home screen**, so a launcher can show them.
 - Streams: HLS (the well-tested path) and DASH; readers for Smooth Streaming, RTSP and plain files over HTTP are included.
 

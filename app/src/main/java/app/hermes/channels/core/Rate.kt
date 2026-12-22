@@ -66,6 +66,9 @@ object Rate {
         return if (abs(near - fps) <= near * 0.025f) near else fps
     }
 
+    /** two rates of a screen that look the same (59.94 and 60 a second: one picture in a thousand is shown twice or left out) */
+    fun same(a: Float, b: Float): Boolean = abs(a - b) <= maxOf(a, b) * 0.0015f
+
     /**
      * Which of the screen's [rates] suits a channel of [fps] pictures a second: twice its rate when the screen has
      * that, else the rate itself. -1 = none suits.

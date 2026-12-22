@@ -92,6 +92,13 @@ class Page(private val ui: Ui, private val host: FrameLayout, private val title:
                 box.addView(ui.caps(k, ui.white(130)), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(12) })
                 box.addView(ui.label(14.5f, ui.fg, lines = 2).apply { text = v; setLineSpacing(ui.u(2).toFloat(), 1f) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.u(2) })
             }
+            // (with large text the last figures may not fit the card: one that would be cut is left out, with its heading)
+            box.post {
+                for (i in 1 until box.childCount step 2) {
+                    val t = box.getChildAt(i) as TextView
+                    if (t.height < (t.layout?.height ?: 0)) { t.visibility = View.INVISIBLE; box.getChildAt(i - 1).visibility = View.INVISIBLE }
+                }
+            }
         }
         fun card() {
             side.removeAllViews()
