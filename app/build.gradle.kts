@@ -12,8 +12,8 @@ android {
     defaultConfig {
         minSdk = 24
         targetSdk = 34
-        versionCode = 37
-        versionName = "0.37-beta"
+        versionCode = 38
+        versionName = "0.38-beta"
     }
     // The release key is not in the repository. Without it (AURUS_SIGNING names its properties file) a build has
     // another id and the debug key of the computer it is made on, and installs beside a released one.

@@ -315,6 +315,9 @@ class MainActivity : Activity() {
             say(when (Repo.error) {
                 "none" -> "No playlist yet.\nPress MENU or OK for the settings to give its link."
                 "login" -> "The server did not accept the name and password.\nPress MENU or OK for the settings to give them again."
+                "guide" -> "The playlist link leads to a TV guide (EPG), not to channels.\nPress MENU or OK, choose the playlist and change its link."
+                "page", "other" -> "The playlist link does not lead to a playlist (M3U).\nPress MENU or OK, choose the playlist and change its link."
+                "big" -> "This playlist is too large for this device.\nPress MENU or OK for the settings to give another link."
                 else -> "Could not read the playlist.\nPress MENU or OK for the settings to try again."
             })
             lib = null

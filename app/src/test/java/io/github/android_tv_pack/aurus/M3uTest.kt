@@ -16,6 +16,19 @@ class M3uTest {
         http://host.example/orphan.m3u8
     """.trimIndent()
 
+    @Test fun whatIsNoPlaylistIsTold() {
+        assertEquals("guide", M3u.notAList("\uFEFF<?xml version=\"1.0\"?>\n<!DOCTYPE tv SYSTEM \"xmltv.dtd\"><tv>", false))
+        assertEquals("guide", M3u.notAList("<tv generator-info-name=\"x\">", false))
+        assertEquals("page", M3u.notAList("<!DOCTYPE html><html>", false))
+        assertEquals("page", M3u.notAList("<?xml version=\"1.0\"?><html xmlns=\"x\">", true))
+        assertEquals("other", M3u.notAList("{\"error\":1}", true))
+        assertEquals("other", M3u.notAList("x".repeat(M3u.LOOK), false))
+        assertEquals(null, M3u.notAList("#EXTM3U\n#EXTINF:-1,A\nhttp://x/1", true))
+        assertEquals(null, M3u.notAList("#EXTINF:-1,A\nhttp://x/1", true))
+        assertEquals(null, M3u.notAList("#EXTM3U\n# a long note", false))
+        assertEquals(null, M3u.notAList("#EXTM3U\n", true))
+    }
+
     @Test fun aPlaylistIsRead() {
         val p = M3u.parse(text)
         assertEquals("http://g.example/epg.xml.gz", p.guideUrl)

@@ -76,6 +76,27 @@ object Repo {
     }
     private fun text(address: String) = fetch(address).bufferedReader().use { it.readText() }
 
+    /** the address gave something else than a playlist, or one this device has no room for ([what]: see [M3u.notAList], "big") */
+    class NotAList(val what: String) : java.io.IOException(what)
+
+    /** a playlist, read no further than it takes to see that it is none: an EPG given by mistake has a hundred megabytes and more */
+    private fun list(address: String): String {
+        val raw = java.io.BufferedInputStream(fetch(address), 1 shl 16)
+        raw.mark(2); val b0 = raw.read(); val b1 = raw.read(); raw.reset()
+        val most = (Runtime.getRuntime().maxMemory() / 12).coerceIn(8_000_000L, 40_000_000L)
+        return (if (b0 == 0x1f && b1 == 0x8b) GZIPInputStream(raw, 1 shl 16) else raw).bufferedReader().use { r ->
+            val out = StringBuilder(); val buf = CharArray(1 shl 14); var sure = false
+            while (true) {
+                val n = r.read(buf); if (n < 0) break
+                out.append(buf, 0, n)
+                if (!sure && out.length > 1000) { M3u.notAList(out.substring(0, minOf(out.length, M3u.LOOK + 1000)), false)?.let { throw NotAList(it) }; sure = out.length > M3u.LOOK || out.indexOf("#EXTINF") >= 0 }
+                if (out.length > most) throw NotAList("big")
+            }
+            if (!sure) M3u.notAList(out.toString(), true)?.let { throw NotAList(it) }
+            out.toString()
+        }
+    }
+
     /** the name and password of a login were not accepted */
     class Refused : java.io.IOException("login")
 
@@ -97,7 +118,7 @@ object Repo {
             Xtream.toM3u(link, info, text(Xtream.categories(link)), text(Xtream.streams(link)))
         }
         Portal.isLogin(link) -> Portal(link, ::textWith).let { it.login(); portal = it; it.m3u() }
-        else -> text(link)
+        else -> list(link)
     }
 
     /** the address a portal's channel plays from right now (asks the portal: not for the main thread) */
@@ -181,7 +202,7 @@ object Repo {
                 var fetched = false
                 if (own == null) { own = listText(link); if (!keep(lf, own, g)) return@Thread; fetched = true }
                 var other: String? = if (ef.exists() && !force) ef.readText() else null
-                if (other == null && extraLink.isNotEmpty()) other = try { text(extraLink).also { keep(ef, it, g) } } catch (_: Exception) { null }
+                if (other == null && extraLink.isNotEmpty()) other = try { list(extraLink).also { keep(ef, it, g) } } catch (e: Exception) { Log.w(TAG, "logo list failed: ${(e as? NotAList)?.what ?: e.javaClass.simpleName}"); null } catch (_: OutOfMemoryError) { null }
                 val merged = M3u.merge(M3u.parse(own), other?.let { M3u.parse(it) })
                 if (merged.channels.isEmpty()) throw java.io.IOException("empty")
                 val made = Library(merged.channels)
@@ -199,12 +220,16 @@ object Repo {
                 if (stale && !fetched) try {
                     val fresh = listText(link)
                     if (M3u.parse(fresh).channels.isNotEmpty()) keep(lf, fresh, g)
-                    if (extraLink.isNotEmpty()) text(extraLink).let { if (it.isNotEmpty()) keep(ef, it, g) }
-                } catch (_: Exception) {}
+                    if (extraLink.isNotEmpty()) list(extraLink).let { if (it.isNotEmpty()) keep(ef, it, g) }
+                } catch (_: Exception) {} catch (_: OutOfMemoryError) {}
                 guideWork(app, force, guideG, s, g)
             } catch (e: Exception) {
-                Log.w(TAG, "playlist failed: ${e.javaClass.simpleName}")
-                whileNow(g) { error = if (e is Refused) "login" else "failed" }
+                Log.w(TAG, "playlist failed: ${e.javaClass.simpleName} ${(e as? NotAList)?.what.orEmpty()}")
+                whileNow(g) { if (lib == null) error = if (e is Refused) "login" else (e as? NotAList)?.what ?: "failed" }
+                main.post(readyG)
+            } catch (e: OutOfMemoryError) {
+                Log.w(TAG, "playlist failed: too large")
+                whileNow(g) { if (lib == null) error = "big" }
                 main.post(readyG)
             } finally { if (worker === me) worker = null }
         }, "channels-list").start()

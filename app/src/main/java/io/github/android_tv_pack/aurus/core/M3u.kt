@@ -27,6 +27,18 @@ object M3u {
         return ""
     }
 
+    /**
+     * What an address gave instead of a playlist, told from how it begins: "guide" (an EPG), "page" (a web page), "other";
+     * null = it may be a playlist. [whole] = there is no more than [head].
+     */
+    fun notAList(head: String, whole: Boolean): String? {
+        val h = head.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        if (h.startsWith("<")) return if (Regex("<(\\?xml|!DOCTYPE tv|tv[ >])", RegexOption.IGNORE_CASE).containsMatchIn(h.take(2000)) && !h.take(2000).contains("<html", true)) "guide" else "page"
+        return if (h.contains("#EXTINF") || (!whole && h.length < LOOK) || (whole && h.contains("#EXTM3U"))) null else "other"
+    }
+    /** a playlist names its first channel within this many characters */
+    const val LOOK = 200_000
+
     fun parse(text: String): Playlist {
         val out = ArrayList<Channel>()
         var guide = ""

@@ -21,7 +21,7 @@ The pictures show a demonstration playlist of open films (Big Buck Bunny and Tea
 ## Install
 
 1. Download **Aurus-IPTV.apk** from the newest entry named *aurus-...* on the [releases page](https://github.com/android-tv-pack/aurus-iptv/releases).
-   Direct link, for the *Downloader* app on the TV: `https://github.com/android-tv-pack/aurus-iptv/releases/download/aurus-0.37-beta/Aurus-IPTV.apk` (the link names the version, so it changes with each beta)
+   Direct link, for the *Downloader* app on the TV: `https://github.com/android-tv-pack/aurus-iptv/releases/download/aurus-0.38-beta/Aurus-IPTV.apk` (the link names the version, so it changes with each beta)
    Once installed, the app updates itself: Settings (MENU) > About > *Aurus IPTV update*.
 2. Put it on the TV and open it: with a file manager app, with the *Downloader* app, or from a USB stick. Android asks once to allow installs from that app.
 3. Open **Aurus IPTV**, press **MENU** (or choose *Settings* at the bottom of the channel lists), and add your playlist under *Playlists*.
