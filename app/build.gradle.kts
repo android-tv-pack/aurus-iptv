@@ -11,8 +11,8 @@ android {
         applicationId = "app.hermes.channels"
         minSdk = 24
         targetSdk = 34
-        versionCode = 35
-        versionName = "0.35-beta"
+        versionCode = 36
+        versionName = "0.36-beta"
     }
     buildTypes {
         release {
