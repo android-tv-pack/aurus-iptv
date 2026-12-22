@@ -2532,6 +2532,7 @@ class MainActivity : Activity() {
         if (guideFromList) { guideFromList = false; guideBox.visibility = View.GONE; midCol.visibility = View.VISIBLE; browseHead.visibility = View.VISIBLE }
         browsing = false
         main.removeCallbacks(lookLater)
+        aboutAsk++; main.removeCallbacks(readAbout)
         browsePage.visibility = View.GONE
         clockTick.run()
         backdrop.visibility = View.GONE
@@ -2604,22 +2605,37 @@ class MainActivity : Activity() {
             dDesc.text = ""; dDesc.visibility = View.GONE
             dLater.text = if (next != null) laterLines(listOf(next)) else ""
             dLaterCaps.visibility = if (next != null) View.VISIBLE else View.INVISIBLE
-            // what it is about, and the rest of the evening, are read from the guide's file
-            Thread({
-                val all = Repo.programmes(this, i)
-                main.post {
-                    if (detailsFor != i || !browsing) return@post
-                    val now = System.currentTimeMillis()
-                    val on = all.firstOrNull { it.start <= now && now < it.stop }
-                    dDesc.text = on?.desc.orEmpty()
-                    dDesc.visibility = if (dDesc.text.isEmpty()) View.GONE else View.VISIBLE
-                    // (with a description: what comes next; without one, as with a guide of titles only, the next four)
-                    val later = all.filter { it.start >= (on?.stop ?: now) }.take(if (dDesc.text.isEmpty()) 4 else 1)
-                    dLater.text = laterLines(later)
-                    dLaterCaps.visibility = if (later.isNotEmpty()) View.VISIBLE else View.INVISIBLE
-                }
-            }, "channels-about").start()
+            // what it is about, and the rest of the evening, are read from the guide's file once the focus rests
+            aboutAsk++
+            main.removeCallbacks(readAbout); main.postDelayed(readAbout, 200)
         }
+    }
+
+    /** counts the channels it was asked about: a reading the focus has moved on from ends */
+    @Volatile private var aboutAsk = 0
+
+    /**
+     * Reads from the guide's file what the channel under the focus shows, and what comes later. One reading at a time: with
+     * one for every row the focus passed, two dozen of them walked the whole file at once when Down was held, and the
+     * TV had no processor time and no memory left for anything else, the picture and its own screens included.
+     */
+    private val readAbout = Runnable {
+        val i = detailsFor; val asked = aboutAsk
+        if (i < 0 || !browsing) return@Runnable
+        Thread({
+            val all = Repo.programmes(this, i) { asked == aboutAsk }
+            main.post {
+                if (asked != aboutAsk || !browsing) return@post
+                val now = System.currentTimeMillis()
+                val on = all.firstOrNull { it.start <= now && now < it.stop }
+                dDesc.text = on?.desc.orEmpty()
+                dDesc.visibility = if (dDesc.text.isEmpty()) View.GONE else View.VISIBLE
+                // (with a description: what comes next; without one, as with a guide of titles only, the next four)
+                val later = all.filter { it.start >= (on?.stop ?: now) }.take(if (dDesc.text.isEmpty()) 4 else 1)
+                dLater.text = laterLines(later)
+                dLaterCaps.visibility = if (later.isNotEmpty()) View.VISIBLE else View.INVISIBLE
+            }
+        }, "channels-about").start()
     }
 
     // ---------------------------------------------------------------- the programmes of the channel that plays

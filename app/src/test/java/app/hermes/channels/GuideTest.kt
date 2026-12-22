@@ -32,6 +32,20 @@ class GuideTest {
         assertEquals(0.5f, Guide.progress(l[1], 150), 0.001f)
     }
 
+    @Test fun oneChannelIsPickedOutOfAKeptGuide() {
+        val long = "\u0436".repeat(3000)
+        val kept = "8900\t1\t2\tA\td\n89\t1\t2\tno\t\n89001\t1\t2\tno\t\n\n8900\t2\t3\t\u041A\u0438\u043D\u043E\t$long\nx8900\t1\t2\tno\t\n8900\t3\t4\tlast\t"
+        val bytes = kept.encodeToByteArray()
+        for (size in intArrayOf(1, 7, 64, bytes.size)) {
+            val got = ArrayList<String>()
+            val p = Guide.Picker("8900") { got.add(it) }
+            var at = 0
+            while (at < bytes.size) { val n = minOf(size, bytes.size - at); p.feed(bytes.copyOfRange(at, at + n), n); at += n }
+            p.end()
+            assertEquals(listOf("8900\t1\t2\tA\td", "8900\t2\t3\t\u041A\u0438\u043D\u043E\t$long", "8900\t3\t4\tlast\t"), got)
+        }
+    }
+
     @Test fun aGuideIsWalkedPieceByPiece() {
         val xml = "<?xml version=\"1.0\"?><tv>\n<channel id=\"8900\">\n\t<display-name>One</display-name>\n</channel><channel id=\"146\"><display-name>Two</display-name></channel>\n" +
             "<programme start=\"20261107231300 +0300\" stop=\"20261108010000 +0300\" channel=\"8900\">\n\t<title lang=\"ru\">A</title>\n</programme>\n" +
