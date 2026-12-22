@@ -2200,7 +2200,8 @@ class MainActivity : Activity() {
                 val side = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
                 val star = ui.label(11f, accent)
                 val num = ui.label(11f, white(110))
-                side.addView(star); side.addView(num)
+                // (as wide as their text: without a width of its own a row used again kept the place of a shorter number, and showed "\u2026")
+                side.addView(star, LinearLayout.LayoutParams(-2, -2)); side.addView(num, LinearLayout.LayoutParams(-2, -2))
                 addView(side, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = u(8) })
                 tag = ChanRow(num, logo, name, now, bar, star)
             }
