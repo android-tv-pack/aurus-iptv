@@ -15,7 +15,7 @@ read -rs LINK; echo
 case "$LINK" in *"[key:"*"]http"*) ;; *) echo "That does not look like a library link (portal::[key:...]http://...)."; exit 1;; esac
 T=$(mktemp); chmod 600 "$T"
 printf '%s\n' "$LINK" > "$T"
-D=/sdcard/Android/data/app.hermes.channels/files
+D=/sdcard/Android/data/io.github.android_tv_pack.aurus/files
 adb connect "$S" >/dev/null 2>&1
 adb -s "$S" shell mkdir -p $D >/dev/null 2>&1
 if adb -s "$S" push "$T" $D/films.txt >/dev/null 2>&1; then echo "Sent. Open Aurus IPTV on the TV."; else echo "Could not reach the TV (is it awake, is debugging on?)."; fi

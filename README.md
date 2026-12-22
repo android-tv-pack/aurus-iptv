@@ -20,13 +20,19 @@ The pictures show a demonstration playlist of open films (Big Buck Bunny and Tea
 
 ## Install
 
-1. Download **Aurus-IPTV-beta.apk** from the newest entry on the [releases page](https://github.com/android-tv-pack/aurus-iptv/releases).
-   Direct link, for the *Downloader* app on the TV: `https://github.com/android-tv-pack/aurus-iptv/releases/download/v0.36-beta/Aurus-IPTV-beta.apk` (the link names the version, so it changes with each beta)
+1. Download **Aurus-IPTV.apk** from the newest entry named *aurus-...* on the [releases page](https://github.com/android-tv-pack/aurus-iptv/releases).
+   Direct link, for the *Downloader* app on the TV: `https://github.com/android-tv-pack/aurus-iptv/releases/download/aurus-0.37-beta/Aurus-IPTV.apk` (the link names the version, so it changes with each beta)
    Once installed, the app updates itself: Settings (MENU) > About > *Aurus IPTV update*.
 2. Put it on the TV and open it: with a file manager app, with the *Downloader* app, or from a USB stick. Android asks once to allow installs from that app.
 3. Open **Aurus IPTV**, press **MENU** (or choose *Settings* at the bottom of the channel lists), and add your playlist under *Playlists*.
 
-To update, install the new APK over the old one: playlists, favourites and settings are kept, because every release is signed with the same key. (If you build and sign it yourself, remove the old copy first, as the signature differs.)
+To update, install the new APK over the old one: playlists, favourites and settings are kept, because every *aurus-...* release has the same id and key.
+
+### Coming from version 0.36 or earlier
+
+Up to then the app had another id in Android (its working name, `app.hermes.channels`). It now is `io.github.android_tv_pack.aurus`, with a release key of its own, and to Android that is another app. Update once inside the old app (Settings > About > *Aurus IPTV update*): that version, 0.37 of the old app, installs the new one, which takes over your playlists, favourites, PIN and settings. When you have seen your channels in the new app, remove the old one there under Settings > About.
+
+If the old app finds no update, install its last version over it by hand: `https://github.com/android-tv-pack/aurus-iptv/releases/download/v0.37-beta/Aurus-IPTV-beta.apk`
 
 Typing a long link with a remote is slow. With a computer on the same network, `./send-playlist.sh <tv-address>` sends it over adb without showing or storing it. `./send-epg.sh <tv-address>` does the same for an EPG link.
 
@@ -70,8 +76,10 @@ JDK 17 and the Android SDK (platform 36).
 
 ```sh
 echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties
-./gradlew testReleaseUnitTest assembleRelease     # app/build/outputs/apk/release/app-release.apk (debug-signed)
+./gradlew testAurusReleaseUnitTest assembleAurusRelease     # app/build/outputs/apk/aurus/release/app-aurus-release.apk
 ```
+
+Without the release key the build gets the id `io.github.android_tv_pack.aurus.dev` and your own debug key, so it installs beside a released one. The other build, `assembleMoverRelease`, is the last version under the old id.
 
 The parts that do not depend on Android (playlist and guide parsing, lists, catch-up addresses, frame-rate rules) are plain Kotlin under `core/`, with unit tests.
 

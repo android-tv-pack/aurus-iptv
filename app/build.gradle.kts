@@ -1,23 +1,45 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
 android {
-    namespace = "app.hermes.channels"
+    namespace = "io.github.android_tv_pack.aurus"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.hermes.channels"
         minSdk = 24
         targetSdk = 34
-        versionCode = 36
-        versionName = "0.36-beta"
+        versionCode = 37
+        versionName = "0.37-beta"
     }
-    buildTypes {
-        release {
-            isMinifyEnabled = false
+    // The release key is not in the repository. Without it (AURUS_SIGNING names its properties file) a build has
+    // another id and the debug key of the computer it is made on, and installs beside a released one.
+    val keyFile = file(System.getenv("AURUS_SIGNING") ?: (System.getProperty("user.home") + "/.aurus-signing/signing.properties"))
+    if (keyFile.exists()) signingConfigs.create("aurus") {
+        val p = Properties().apply { keyFile.inputStream().use { load(it) } }
+        storeFile = file(p.getProperty("storeFile")); storePassword = p.getProperty("storePassword")
+        keyAlias = p.getProperty("keyAlias"); keyPassword = p.getProperty("storePassword")
+    }
+    buildTypes { release { isMinifyEnabled = false } }
+    flavorDimensions += "id"
+    productFlavors {
+        create("aurus") {
+            dimension = "id"
+            applicationId = "io.github.android_tv_pack.aurus"
+            // (without the release key: another id, so that such a copy never takes the released app's place)
+            if (keyFile.exists()) signingConfig = signingConfigs.getByName("aurus")
+            else { applicationIdSuffix = ".dev"; signingConfig = signingConfigs.getByName("debug") }
+            buildConfigField("boolean", "MOVER", "false")
+        }
+        // the last version under the app's first id: it installs the new app and hands the settings over (see Move)
+        create("mover") {
+            dimension = "id"
+            applicationId = "app.hermes.channels"
             signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "MOVER", "true")
         }
     }
     buildFeatures { buildConfig = true }

@@ -18,7 +18,7 @@ case "$LINK" in http://*|https://*) ;; *) echo "That does not look like a link."
 T=$(mktemp); chmod 600 "$T"
 printf '%s\n' "$LINK" > "$T"
 [ -n "$LOGOS" ] && printf '%s\n' "$LOGOS" >> "$T"
-D=/sdcard/Android/data/app.hermes.channels/files
+D=/sdcard/Android/data/io.github.android_tv_pack.aurus/files
 adb connect "$S" >/dev/null 2>&1
 adb -s "$S" shell mkdir -p $D >/dev/null 2>&1
 if [ -n "$EPG" ]; then G=$(mktemp); printf '%s\n' "$EPG" > "$G"; adb -s "$S" push "$G" $D/guide.txt >/dev/null 2>&1; rm -f "$G"; fi

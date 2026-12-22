@@ -9,6 +9,14 @@
     <!-- the row of recent channels on the TV's home screen -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
+    <!-- the app under its first id and under the one it has now: the settings go from one to the other (see Move) -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <queries>
+        <package android:name="app.hermes.channels" />
+        <package android:name="io.github.android_tv_pack.aurus" />
+        <package android:name="app.hermes.aurora" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
@@ -22,11 +30,8 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|density|smallestScreenSize|screenLayout">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
-            </intent-filter>
+        </activity>
+        <activity-alias android:name=".Links" android:targetActivity=".MainActivity" android:exported="true">
             <!-- channels://play/KEY opens the app on that channel (the home screen's row uses it) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -34,7 +39,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="channels" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <!-- films and series: the library, and the player for one of them -->
         <activity android:name=".FilmsActivity" android:exported="false"
