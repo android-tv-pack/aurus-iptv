@@ -184,12 +184,15 @@ object Repo {
                 if (other == null && extraLink.isNotEmpty()) other = try { text(extraLink).also { keep(ef, it, g) } } catch (_: Exception) { null }
                 val merged = M3u.merge(M3u.parse(own), other?.let { M3u.parse(it) })
                 if (merged.channels.isEmpty()) throw java.io.IOException("empty")
-                if (g != gen) return@Thread
-                recCount = merged.channels.count { it.rec != null }
-                recDays = merged.channels.maxOfOrNull { it.rec?.days ?: 0 } ?: 0
-                lib = Library(merged.channels)
-                guideUrl = ownGuide.ifEmpty { merged.guideUrl }
-                error = ""
+                val made = Library(merged.channels)
+                val shown = whileNow(g) {
+                    recCount = merged.channels.count { it.rec != null }
+                    recDays = merged.channels.maxOfOrNull { it.rec?.days ?: 0 } ?: 0
+                    lib = made
+                    guideUrl = ownGuide.ifEmpty { merged.guideUrl }
+                    error = ""
+                }
+                if (!shown) return@Thread
                 Log.i(TAG, "playlist: ${merged.channels.size} channels, ${M3u.groups(merged.channels).size} groups, ${merged.channels.count { it.logo.isNotEmpty() }} logos, $recCount recorded (up to $recDays days), ${SystemClock.elapsedRealtime() - t0} ms" + (if (fetched) " (fetched)" else ""))
                 main.post(readyG)
                 // an old copy is replaced for the next start
@@ -201,7 +204,7 @@ object Repo {
                 guideWork(app, force, guideG, s, g)
             } catch (e: Exception) {
                 Log.w(TAG, "playlist failed: ${e.javaClass.simpleName}")
-                if (g == gen) error = if (e is Refused) "login" else "failed"
+                whileNow(g) { error = if (e is Refused) "login" else "failed" }
                 main.post(readyG)
             } finally { if (worker === me) worker = null }
         }, "channels-list").start()
@@ -209,6 +212,9 @@ object Repo {
 
     @Volatile private var readyNow: (() -> Unit)? = null
     @Volatile private var guideNow: (() -> Unit)? = null
+
+    /** what a thread found out is shown only while it is still wanted: checked and done in one, so that nothing comes between; false = it was not */
+    @Synchronized private fun whileNow(g: Int, show: () -> Unit): Boolean { if (g != gen) return false; show(); return true }
 
     /** keeps what was fetched, whole or not at all; false = the link has changed since [g] and it is no longer wanted */
     @Synchronized private fun keep(f: File, text: String, g: Int): Boolean {
@@ -231,13 +237,13 @@ object Repo {
         if (g != gen) return
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
         val l = lib ?: return
-        if (guideUrl.isEmpty()) { if (g == gen) guideNote = "No EPG link"; index(app, l, s, g); main.post { if (g == gen) changed() }; return }
+        if (guideUrl.isEmpty()) { whileNow(g) { guideNote = "No EPG link" }; index(app, l, s, g); main.post { if (g == gen) changed() }; return }
         val cf = chanFile(app, s); val pf = progFile(app, s)
         if (cf.exists() && pf.exists()) { index(app, l, s, g); loadSoon(app, s, g); main.post { if (g == gen) changed() } }
         val qf = pastFile(app, s)
         val pastMs = recDays.coerceAtMost(7) * 86_400_000L
         if (force || !cf.exists() || !pf.exists() || (pastMs > 0 && !qf.exists()) || due(app, s)) {
-            if (g == gen) guideNote = "Reading the EPG"
+            whileNow(g) { guideNote = "Reading the EPG" }
             File(app.filesDir, "guide.tsv").delete()            // (the file of an earlier version, without descriptions)
             main.post { if (g == gen) changed() }
             // (each reading has files of its own: one that was overtaken by a newer choice of EPG must not write into the newer one's)
@@ -275,17 +281,17 @@ object Repo {
                     tc.renameTo(cf); tp.renameTo(pf); tq.renameTo(qf)
                 }
                 Log.i(TAG, "guide: $chans channels, $progs programmes, ${(SystemClock.elapsedRealtime() - t0) / 1000} s")
-                if (g == gen) guideNote = ""
+                whileNow(g) { guideNote = "" }
                 index(app, l, s, g); loadSoon(app, s, g)
             } catch (e: Exception) {
                 tc.delete(); tp.delete(); tq.delete()
-                if (g == gen) guideNote = if (cf.exists()) "" else "Could not read the EPG"
+                whileNow(g) { guideNote = if (cf.exists()) "" else "Could not read the EPG" }
                 Log.w(TAG, "guide failed: ${e.javaClass.simpleName}")
                 // (asked for again in five minutes, not in half an hour: see keepFresh)
-                if (g == gen) soonAt = System.currentTimeMillis() - 1500_000
+                whileNow(g) { soonAt = System.currentTimeMillis() - 1500_000 }
             }
             main.post { if (g == gen) changed() }
-        } else if (g == gen) guideNote = ""
+        } else whileNow(g) { guideNote = "" }
     }
 
     /** which channel of the guide each channel of the playlist is: by the id the playlist states, else by name */
@@ -308,8 +314,7 @@ object Repo {
             g[i] = if (c.tvgId.isNotEmpty() && c.tvgId in ids) c.tvgId else names[M3u.norm(c.name)]
             if (g[i] != null) n++
         }
-        if (gn != gen) return
-        icons = ic; gids = g; covered = n
+        if (!whileNow(gn) { icons = ic; gids = g; covered = n }) return
         if (ids.isNotEmpty()) Log.i(TAG, "guide covers $n of ${l.channels.size} channels")
     }
 
@@ -333,10 +338,8 @@ object Repo {
             }
         } catch (_: Exception) {}
         for (v in out.values) v.sortBy { it.start }
-        if (g != gen) return
-        soon = out; soonAt = now
-        // what was read has run out for most channels (many EPGs reach only to the end of the day they were read on)
-        ranOut = had.size >= 20 && out.size * 2 < had.size
+        // (ranOut: what was read has run out for most channels; many EPGs reach only to the end of the day they were read on)
+        if (!whileNow(g) { soon = out; soonAt = now; ranOut = had.size >= 20 && out.size * 2 < had.size }) return
         Log.i(TAG, "guide: programmes soon for ${out.size} of ${had.size} channels it had any for (${(now - progFile(app, s).lastModified()) / 60000} min old)")
     }
 

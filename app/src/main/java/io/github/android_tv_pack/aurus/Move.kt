@@ -94,6 +94,9 @@ internal object Move {
     }
     private const val MOST = 700_000
 
+    /** is this where a playlist's or the library's link is kept (see [Prefs])? The names of playlists alone are nothing to watch */
+    internal fun isLink(key: String) = key == "films" || Regex("""(s\d+\.)?playlist""").matches(key)
+
     /** asks the old app itself: another app that answers under its provider's name is not asked */
     private fun ask(ctx: Context, what: String): Bundle? {
         val p = ctx.packageManager.resolveContentProvider("$OLD.move", 0) ?: throw NoSuchElementException()
@@ -112,7 +115,7 @@ internal object Move {
             val a = o.getJSONArray("all")
             if (o.getInt("v") != 1 || o.getInt("n") != a.length()) return Took.FAILED
             // (an old app without a playlist has nothing to hand over yet: no receipt for that)
-            if ((0 until a.length()).none { a.getJSONArray(it).let { x -> (x.getString(0) in setOf("films", "sources") || x.getString(0).endsWith("playlist")) && x.optString(2).isNotEmpty() } }) return if (replace) Took.EMPTY else Took.NOTHING
+            if ((0 until a.length()).none { a.getJSONArray(it).let { x -> isLink(x.getString(0)) && x.optString(2).isNotBlank() } }) return if (replace) Took.EMPTY else Took.NOTHING
             val st = store(ctx); val e = st.edit(); val before = HashMap(st.all)
             if (replace) for (k in st.all.keys) if (k !in own) e.remove(k)
             for (i in 0 until a.length()) {

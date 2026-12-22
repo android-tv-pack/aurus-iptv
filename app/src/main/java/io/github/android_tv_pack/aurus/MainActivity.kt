@@ -50,6 +50,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import io.github.android_tv_pack.aurus.core.OneAtATime
 import io.github.android_tv_pack.aurus.core.Guide
 import io.github.android_tv_pack.aurus.core.Library
 import io.github.android_tv_pack.aurus.core.Catchup
@@ -175,7 +176,6 @@ class MainActivity : Activity() {
         (getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).registerDisplayListener(screenWatch, main)
         Extras.start(extrasHost)
         resumeAt?.let { resumeAt = null; if (it.first >= 0) { page.resume(it); main.post { if (!page.isOpen) openSettings() } } }
-        takeDropped()
         favs = prefs.favs.toMutableSet()
         recents = prefs.recents
         scopeName = prefs.scope.ifEmpty { Library.ALL }
@@ -214,26 +214,30 @@ class MainActivity : Activity() {
 
     /** dropped into the app's files folder: `playlist.txt` (line 1 the playlist link, line 2 an optional list with logos), `guide.txt` (the guide's link) */
     private fun takeDropped() {
-        val dir = getExternalFilesDir(null) ?: return
+        if (dropAsked) return
+        // (they are taken out of that folder at once, and kept in the app's own until the question is answered)
+        val kept = File(filesDir, "dropped")
         fun take(name: String): List<String> {
-            val f = File(dir, name)
-            if (!f.exists()) return emptyList()
-            val lines = try { f.readLines().map { it.trim() }.filter { it.isNotEmpty() } } catch (_: Exception) { emptyList() }
-            f.delete()
-            return lines
+            val f = getExternalFilesDir(null)?.let { File(it, name) }; val k = File(kept, name)
+            if (f != null && f.exists()) try { kept.mkdirs(); k.writeText(f.readText()); f.delete() } catch (_: Exception) {}
+            return try { if (k.exists()) k.readLines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList() } catch (_: Exception) { emptyList() }
         }
+        fun answered() { kept.listFiles()?.forEach { it.delete() } }
         val list = take("playlist.txt"); val films = take("films.txt"); val guide = take("guide.txt")
         if (list.isEmpty() && films.isEmpty() && guide.isEmpty()) return
         // (that folder is not closed to other apps on older Androids: nothing in it is used but at the user's word)
         moveSaid = BuildConfig.MOVER             // (one question at a time)
         val fresh = prefs.sources.isEmpty() && prefs.films.isEmpty()
-        main.post {
-            val use = { useDropped(list, films, guide); Repo.switchTo(prefs.source); recreate() }
+        dropAsked = true
+        run {
+            val use = { useDropped(list, films, guide); answered(); Repo.switchTo(prefs.source); recreate() }
             val sh = Sheet(ui, "Links were sent to this TV", "Use them? " + listOfNotNull((if (fresh) "a playlist" else "a playlist, in the place of the one you watch").takeIf { list.isNotEmpty() }, "a library of films".takeIf { films.isNotEmpty() }, "an EPG for this playlist".takeIf { guide.isNotEmpty() }).joinToString(", ").replaceFirstChar { it.uppercase() } + ". If you did not send anything, choose No.")
             // (the first button has the focus)
-            (if (fresh) sh.button("Use them", primary = true) { use() }.button("No") else sh.button("No", primary = true).button("Use them") { use() }).show { if (page.isOpen) page.focus() }
+            (if (fresh) sh.button("Use them", primary = true) { use() }.button("No") { answered() } else sh.button("No", primary = true) { answered() }.button("Use them") { use() }).show { dropAsked = false; if (page.isOpen) page.focus() }
         }
     }
+    /** the question about them is on the screen (put off with Back, it comes again at the next start) */
+    private var dropAsked = false
     private fun useDropped(list: List<String>, films: List<String>, guide: List<String>) {
         if (list.isNotEmpty()) { ensureSource(); prefs.playlist = list[0]; list.getOrNull(1)?.let { prefs.extra = it }; Repo.forget(this); Log.i(tag, "a playlist link was taken") }
         if (films.isNotEmpty() && io.github.android_tv_pack.aurus.core.Films.link(films[0]) != null) { prefs.films = films[0]; Log.i(tag, "a library link was taken") }
@@ -271,7 +275,7 @@ class MainActivity : Activity() {
         Update.onChange = { main.post { page.refresh(); if (BuildConfig.MOVER && Update.takeDone()) Move.open(this) } }
         if (BuildConfig.MOVER && Update.takeDone() && Move.open(this)) moveSaid = true
         Update.check(prefs, BuildConfig.MOVER && Update.available == null) { page.refresh(); if (moveWanted) { moveWanted = false; installNew() } }
-        if (testStream == null) main.post { moveNote() }
+        if (testStream == null) { takeDropped(); main.post { moveNote() } }
         placeSurface()
         val test = testStream
         if (test != null) {
@@ -2553,7 +2557,7 @@ class MainActivity : Activity() {
         if (guideFromList) { guideFromList = false; guideBox.visibility = View.GONE; midCol.visibility = View.VISIBLE; browseHead.visibility = View.VISIBLE }
         browsing = false
         main.removeCallbacks(lookLater)
-        aboutAsk++; main.removeCallbacks(readAbout)
+        about.drop(); main.removeCallbacks(readAbout)
         browsePage.visibility = View.GONE
         clockTick.run()
         backdrop.visibility = View.GONE
@@ -2627,13 +2631,13 @@ class MainActivity : Activity() {
             dLater.text = if (next != null) laterLines(listOf(next)) else ""
             dLaterCaps.visibility = if (next != null) View.VISIBLE else View.INVISIBLE
             // what it is about, and the rest of the evening, are read from the guide's file once the focus rests
-            aboutAsk++
+            about.drop()
             main.removeCallbacks(readAbout); main.postDelayed(readAbout, 200)
         }
     }
 
-    /** counts the channels it was asked about: a reading the focus has moved on from ends */
-    @Volatile private var aboutAsk = 0
+    /** a reading the focus has moved on from ends, and the next begins only then */
+    private val about get() = aboutReader
 
     /**
      * Reads from the guide's file what the channel under the focus shows, and what comes later. One reading at a time: with
@@ -2641,12 +2645,13 @@ class MainActivity : Activity() {
      * TV had no processor time and no memory left for anything else, the picture and its own screens included.
      */
     private val readAbout = Runnable {
-        val i = detailsFor; val asked = aboutAsk
+        val i = detailsFor
         if (i < 0 || !browsing) return@Runnable
-        Thread({
-            val all = Repo.programmes(this, i) { asked == aboutAsk }
+        val app = applicationContext
+        about.ask { wanted ->
+            val all = Repo.programmes(app, i, wanted = wanted)
             main.post {
-                if (asked != aboutAsk || !browsing) return@post
+                if (!wanted() || !browsing) return@post
                 val now = System.currentTimeMillis()
                 val on = all.firstOrNull { it.start <= now && now < it.stop }
                 dDesc.text = on?.desc.orEmpty()
@@ -2656,7 +2661,7 @@ class MainActivity : Activity() {
                 dLater.text = laterLines(later)
                 dLaterCaps.visibility = if (later.isNotEmpty()) View.VISIBLE else View.INVISIBLE
             }
-        }, "channels-about").start()
+        }
     }
 
     // ---------------------------------------------------------------- the programmes of the channel that plays
@@ -3363,6 +3368,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        val aboutReader = OneAtATime("channels-about")
         /** what was taken over from the app under its first id, until it is said (it outlives the activity, which is made anew then) */
         var took = Move.Took.NOTHING
         /** the place in the settings to open again after the app was drawn anew */

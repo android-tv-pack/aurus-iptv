@@ -44,6 +44,11 @@ class UpdateTest {
         assertNull(Regex("""^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-beta(\d*))?$""").find("aurus-0.38-beta"))
     }
 
+    @Test fun onlyALinkIsWorthMoving() {
+        for (k in listOf("playlist", "s1.playlist", "s12.playlist", "films")) assertTrue(k, Move.isLink(k))
+        for (k in listOf("sources", "source", "s1.count", "favs", "plus.pin", "xplaylist", "filmsBegun")) assertFalse(k, Move.isLink(k))
+    }
+
     @Test fun aReleaseWithoutAnApkIsNotOffered() {
         assertEquals("v3.20", Update.pick(listOf(r("v3.21", apk = ""), r("v3.20")), "3.19")?.tag)
         assertEquals("3.20 beta", r("v3.20-beta").name)

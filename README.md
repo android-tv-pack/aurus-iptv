@@ -34,7 +34,7 @@ Up to then the app had another id in Android (its working name, `app.hermes.chan
 
 If the old app finds no update, install its last version over it by hand: `https://github.com/android-tv-pack/aurus-iptv/releases/download/v0.37-beta/Aurus-IPTV-beta.apk`
 
-Typing a long link with a remote is slow. With a computer on the same network, `./send-playlist.sh <tv-address>` sends it over adb without showing or storing it. `./send-epg.sh <tv-address>` does the same for an EPG link.
+Typing a long link with a remote is slow. With a computer on the same network, `./send-playlist.sh <tv-address>` sends it over adb without showing it or keeping it on the computer. On the TV it waits in the app's shared folder until Aurus IPTV is next opened, which on Android 9 and earlier other apps with access to the storage could read; open the app right after sending, and it asks whether to use the link. `./send-epg.sh <tv-address>` does the same for an EPG link.
 
 ## What it does
 
