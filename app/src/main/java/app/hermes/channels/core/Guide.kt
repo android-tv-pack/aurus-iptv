@@ -84,6 +84,41 @@ object Guide {
     fun progress(p: Prog, now: Long): Float = ((now - p.start).toFloat() / (p.stop - p.start)).coerceIn(0f, 1f)
 
     /**
+     * Picks one channel's lines out of a kept guide ("id TAB start TAB stop TAB ..." a line) without making text of all the
+     * others: a guide has a hundred thousand lines and more, a channel some dozens. Give it the file piece by piece with
+     * [feed], then call [end]: every line of channel [id] goes to [onLine].
+     */
+    class Picker(id: String, private val onLine: (String) -> Unit) {
+        private val want = (id + "\t").encodeToByteArray()
+        private val nl = '\n'.code.toByte()
+        private var line = ByteArray(1 shl 10)
+        private var len = 0
+        /** how much of [want] the line has shown so far; -1 = it is another channel's and is skipped */
+        private var seen = 0
+
+        fun feed(buf: ByteArray, n: Int) {
+            var i = 0
+            while (i < n) {
+                if (seen < 0) {
+                    while (i < n && buf[i] != nl) i++           // most of a guide is skipped here
+                    if (i == n) return
+                }
+                val b = buf[i++]
+                if (b == nl) { end(); continue }
+                if (seen < want.size) { if (b != want[seen]) { seen = -1; continue }; seen++ }
+                if (len == line.size) line = line.copyOf(len * 2)
+                line[len++] = b
+            }
+        }
+
+        /** the file has ended (its last line may lack a line break) */
+        fun end() {
+            if (seen == want.size) onLine(line.decodeToString(0, len))
+            seen = 0; len = 0
+        }
+    }
+
+    /**
      * Walks a guide without holding it. Give it the file piece by piece with [feed]: every channel block goes to
      * [onChannel], every programme block to [onProgramme].
      */

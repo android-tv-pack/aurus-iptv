@@ -358,18 +358,24 @@ object Repo {
 
     fun nowNext(i: Int, now: Long): Pair<Guide.Prog?, Guide.Prog?> = Guide.nowNext(gids.getOrNull(i)?.let { soon[it] }, now)
 
-    /** every programme the guide has for channel [i], in time order; with [past] also what was on in the days before. Reads files: not for the main thread. */
-    fun programmes(ctx: Context, i: Int, past: Boolean = false): List<Guide.Prog> {
+    /**
+     * Every programme the guide has for channel [i], in time order; with [past] also what was on in the days before. Reads
+     * files: not for the main thread. It stops, with nothing, as soon as it is no longer [wanted].
+     */
+    fun programmes(ctx: Context, i: Int, past: Boolean = false, wanted: () -> Boolean = { true }): List<Guide.Prog> {
         val id = gids.getOrNull(i) ?: return emptyList()
         val out = ArrayList<Guide.Prog>()
+        val buf = ByteArray(1 shl 16)
         for (file in listOfNotNull(if (past) pastFile(ctx.applicationContext) else null, progFile(ctx.applicationContext))) try {
-            file.bufferedReader().useLines { lines ->
-                for (line in lines) {
-                    if (!line.startsWith(id) || line.getOrNull(id.length) != '\t') continue
-                    val f = line.split('\t', limit = 5)
-                    if (f.size >= 4) out.add(Guide.Prog(f[1].toLongOrNull() ?: continue, f[2].toLongOrNull() ?: continue, f[3], f.getOrNull(4).orEmpty()))
-                }
+            val pick = Guide.Picker(id) { line ->
+                val f = line.split('\t', limit = 5)
+                val start = f.getOrNull(1)?.toLongOrNull(); val stop = f.getOrNull(2)?.toLongOrNull()
+                if (f.size >= 4 && start != null && stop != null) out.add(Guide.Prog(start, stop, f[3], f.getOrNull(4).orEmpty()))
             }
+            file.inputStream().use { s ->
+                while (true) { if (!wanted()) return emptyList(); val n = s.read(buf); if (n < 0) break; pick.feed(buf, n) }
+            }
+            pick.end()
         } catch (_: Exception) {}
         out.sortBy { it.start }
         return out
